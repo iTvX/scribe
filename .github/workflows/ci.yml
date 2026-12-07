@@ -18,7 +18,8 @@ env:
   # The feed release builds check; see release.yml.
   SPARKLE_FEED_URL: https://github.com/iTvX/scribe/releases/download/appcast/appcast.xml
   # The Xcode CI builds with, the one release builds use on the Mac mini.
-  XCODE_VERSION: "27.1"
+  # release.yml checks for the same version; change both together.
+  XCODE_VERSION: "27.2"
 
 jobs:
   # Picks the runner and whether anything but documentation changed. Max's

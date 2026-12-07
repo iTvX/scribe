@@ -30,6 +30,8 @@ env:
   # is empty, and validation then uses a throwaway key.
   SPARKLE_PUBLIC_KEY: "nBYW/psmTQAaiCQm1nSf0/Oxv3A+OM5VYEZFhPZ/xuY="
   SPARKLE_KEY_ACCOUNT: io.github.itvx.inputmethod.Scribe
+  # The Xcode CI tested with (ci.yml); change both together.
+  XCODE_VERSION: "27.2"
 
 jobs:
   build:
@@ -49,8 +51,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Show toolchain
+      # Releases are built with the Xcode CI tested with, or not at all.
+      - name: Check toolchain
         run: |
+          version="$(xcodebuild -version | sed -n 's/^Xcode //p')"
+          if [[ "${version}" != "${XCODE_VERSION}" ]]; then
+            echo "::error::Xcode ${version} is selected, but releases need Xcode ${XCODE_VERSION}, as in ci.yml"
+            exit 1
+          fi
           xcodebuild -version
           swift --version
 
