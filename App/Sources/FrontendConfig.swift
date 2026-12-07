@@ -14,10 +14,17 @@ enum FrontendConfig {
     @discardableResult
     static func startMaintenance(_ engine: LibrimeEngine, fullCheck: Bool) -> Bool {
         guard engine.startMaintenance(fullCheck: fullCheck) else { return false }
+        deploy(engine)
+        return true
+    }
+
+    /// Deploys the frontend's config files with the user's patches, without
+    /// the rest of a deploy: enough when only scribe.custom.yaml or
+    /// squirrel.custom.yaml changed.
+    static func deploy(_ engine: LibrimeEngine) {
         for file in files {
             _ = engine.deployConfigFile(file, versionKey: "config_version")
         }
-        return true
     }
 
     /// The candidate window's themes and the sessions' configuration while

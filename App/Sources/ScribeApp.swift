@@ -82,6 +82,7 @@ enum ScribeApp {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        keepStandardError()
         RimeService.useSharedDataAsWorkingDirectory(bundle: bundle)
         RimeService.shared.start()
         SoftwareUpdater.shared.start()
@@ -90,6 +91,21 @@ enum ScribeApp {
             app.run()
         }
         exit(0)
+    }
+
+    /// Before librime loads its plugins, so their errors land in the log
+    /// directory too; checked every ten minutes for the size cap.
+    @MainActor
+    private static func keepStandardError() {
+        guard let directory = RimeService.defaultLogDirectory else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let log = StandardErrorLog(directory: directory)
+        guard log.attach() else {
+            Log.app.error("Could not keep standard error in \(directory.path(percentEncoded: false), privacy: .public)")
+            return
+        }
+        let timer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in log.trim() }
+        timer.tolerance = 60
     }
 
     /// Delivered at once, even though Scribe runs in the background.

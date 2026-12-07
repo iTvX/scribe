@@ -35,6 +35,30 @@ extension RecoveryTests {
         #expect(b.text.commits == ["n"])
     }
 
+    /// What Scribe Settings asks for after saving scribe.custom.yaml: the
+    /// new settings apply, and librime and the sessions keep running.
+    @Test func aFrontendReloadAppliesScribeYAMLAndKeepsTheSessions() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.type("n", into: a)
+        #expect(fixture.status.isEnabled)
+        #expect(a.adapter.configuration.chordDuration != 0.25)
+        try "patch:\n  status_icon: false\n  chord_duration: 0.25\n"
+            .write(to: fixture.directory.appending(path: "user/scribe.custom.yaml"), atomically: true, encoding: .utf8)
+
+        fixture.service.reloadFrontend()
+
+        #expect(!fixture.status.isEnabled)
+        #expect(a.adapter.configuration.chordDuration == 0.25)
+        #expect(fixture.engine.sessionExists(a.id))
+        #expect(fixture.engine.input(in: a.id) == "n")
+        fixture.type("i", into: a)
+        #expect(fixture.engine.input(in: a.id) == "ni")
+        #expect(a.text.commits.isEmpty)
+    }
+
     @Test func lateDeactivationDoesNotHideTheNewClientsCandidates() throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }

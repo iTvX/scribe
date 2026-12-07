@@ -170,7 +170,7 @@ final class LooksModel {
         let writer = CustomPatchWriter(userDirectory: directories.user, sharedDirectory: shared)
         do {
             let result = try writer.save("scribe", changes: changes, expectedOriginal: settings.customText)
-            let (message, posted) = directories.announce(result)
+            let (message, posted) = directories.announce(result, reload: .frontend)
             let summary = changes.map { change -> String in
                 switch change {
                 case .set(let key, _): "set \(key)"
@@ -242,7 +242,7 @@ final class LooksModel {
             let result = try writer.save(
                 "scribe", changes: offer.conversion.entries.map { .set($0.key, $0.value) },
                 expectedOriginal: settings.customText)
-            let (message, posted) = directories.announce(result)
+            let (message, posted) = directories.announce(result, reload: .frontend)
             emit(
                 "Appearance converted scribe.custom.yaml: \(offer.conversion.entries.count) entries"
                     + " (global \(offer.count(.general)), appearance \(offer.count(.appearance)), apps \(offer.count(.apps)), themes \(offer.count(.themes)))"

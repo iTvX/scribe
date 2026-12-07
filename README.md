@@ -23,7 +23,7 @@
 - **中书设置**：在输入法菜单里选「设置…」，可以导入鼠须管的配置，选方案、改快捷键和外观，把鼠须管格式的设置转成中书的格式。外观页提供真实候选窗预览；「自定义外观」会复制主题，保留原配色，再调整字号、排列和间距。
 - **配置**：鼠须管格式的 `squirrel.custom.yaml` 和中书自己的 `scribe.custom.yaml` 都放在 `~/Library/Scribe`，改完选「重新部署」。中书的格式（`#RRGGBB` 颜色、一个主题同时带浅色和深色配色）见 [配置](docs/configuration.md)。
 - **菜单栏图标**：切到中书时显示当前的中西文状态，`scribe.custom.yaml` 里设 `status_icon: false` 可以关掉。
-- **日志**：librime 的日志在 `~/Library/Logs/Scribe`；中书自己的日志在「控制台」里按子系统 `io.github.itvx.inputmethod.Scribe` 过滤。
+- **日志**：librime 的日志在 `~/Library/Logs/Scribe`，Lua 脚本等插件的报错在同一目录的 `stderr.log`；中书自己的日志在「控制台」里按子系统 `io.github.itvx.inputmethod.Scribe` 过滤。
 
 ## 更新
 

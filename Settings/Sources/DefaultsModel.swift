@@ -196,7 +196,7 @@ final class DefaultsModel {
         let keys = changes.map { if case .set(let key, _) = $0 { key } else { "" } }
         do {
             let result = try writer.save("default", changes: changes, expectedOriginal: loaded.customText)
-            let (message, posted) = directories.announce(result)
+            let (message, posted) = directories.announce(result, reload: .everything)
             emit("Settings saved default.custom.yaml: set \(keys.joined(separator: ", "))"
                  + "; superseded \(result.supersededKeys.joined(separator: ", ")); file \(result.file.path(percentEncoded: false))"
                  + "; posted reload \(posted)")

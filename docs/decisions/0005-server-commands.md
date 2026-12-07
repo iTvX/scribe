@@ -29,10 +29,11 @@ ID 用完整的输入源 ID：`io.github.itvx.inputmethod.Scribe.Hans`、`io.git
 `--reload` 和 `--sync` 只发分布式通知然后退出，名字固定，设置程序等其他程序也按名字发送（常量在 ScribeCore 的 `ServerNotification`）：
 
 - `io.github.itvx.inputmethod.Scribe.ReloadNotification`：结束 librime、重新初始化、完整部署。
+- `io.github.itvx.inputmethod.Scribe.ReloadFrontendNotification`：只重新部署 squirrel.yaml、scribe.yaml（`deploy_config_file`），重新读设置和主题，librime 和所有会话照常运行；没有命令行参数，由中书设置在保存 `scribe.custom.yaml` 后发送。librime 没在运行时（启动保护之后）改做完整的重新部署。
 - `io.github.itvx.inputmethod.Scribe.SyncNotification`：同步用户数据（librime 的 `sync_user_data`）。
 - `io.github.itvx.inputmethod.Scribe.SetASCIIModeNotification`（object 为 `ascii` 或 `nascii`）：所有会话切到西文或中文。
 - `io.github.itvx.inputmethod.Scribe.GetASCIIModeNotification`：最近激活的应用的会话用 `io.github.itvx.inputmethod.Scribe.ASCIIModeResponse` 回答，object 为 `ascii` 或 `nascii`。
 
 ## 排队
 
-librime 在维护（部署或同步）期间会拒绝再开始一次维护。设置程序导入后会紧接着发「重新部署」和「同步」，所以输入法进程用一个队列按顺序执行：librime 空闲时立刻执行，忙时等部署通知或定时检查，空闲后再执行下一个；重复的请求合并成一个。两种操作都会关闭所有会话，各个应用在下一次按键时自动建立新会话。
+librime 在维护（部署或同步）期间会拒绝再开始一次维护。设置程序导入后会紧接着发「重新部署」和「同步」，所以输入法进程用一个队列按顺序执行：librime 空闲时立刻执行，忙时等部署通知或定时检查，空闲后再执行下一个；重复的请求合并成一个。重新部署和同步都会关闭所有会话，各个应用在下一次按键时自动建立新会话。只重新读前端设置的请求当场做完，不关会话；排在一次重新部署前后时被它包含，不再单独执行。

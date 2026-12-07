@@ -26,6 +26,20 @@ extension RimeService: MaintenanceEngine {
         startMaintenance(fullCheck: true)
     }
 
+    /// Deploys squirrel.yaml and scribe.yaml again and applies them to the
+    /// window and every session, which keep running: what Scribe Settings
+    /// asks for after saving scribe.custom.yaml. Without librime running, as
+    /// after the startup guard, it reloads instead.
+    func reloadFrontend() {
+        guard engine.isRunning else { return reload() }
+        Log.app.notice("Reloading squirrel.yaml and scribe.yaml")
+        FrontendConfig.deploy(engine)
+        loadAppearance()
+        modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
+        // report_as_squirrel takes a restart of librime.
+        updateIdentity()
+    }
+
     /// librime closes all sessions before syncing; each client starts a new
     /// one on its next key.
     func startSync() -> Bool {
@@ -40,6 +54,7 @@ final class RimeService {
     static let shared = RimeService()
 
     static let reloadNotification = Notification.Name(ServerNotification.reload)
+    static let reloadFrontendNotification = Notification.Name(ServerNotification.reloadFrontend)
     static let syncNotification = Notification.Name(ServerNotification.sync)
     static let setASCIIModeNotification = Notification.Name(ServerNotification.setASCIIMode)
     static let getASCIIModeNotification = Notification.Name(ServerNotification.getASCIIMode)
@@ -220,6 +235,11 @@ final class RimeService {
                 RimeService.shared.request(.reload)
             }
         }
+        center.addObserver(forName: Self.reloadFrontendNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                RimeService.shared.request(.reloadFrontend)
+            }
+        }
         center.addObserver(forName: Self.syncNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 RimeService.shared.request(.sync)
@@ -357,7 +377,12 @@ final class RimeService {
 
     /// Queues a reload or a sync; it starts once librime is not busy.
     func request(_ task: MaintenanceQueue.Task) {
-        Log.app.notice("Requested \(task == .reload ? "reload" : "sync", privacy: .public)")
+        let name = switch task {
+        case .reload: "reload"
+        case .reloadFrontend: "frontend reload"
+        case .sync: "sync"
+        }
+        Log.app.notice("Requested \(name, privacy: .public)")
         maintenance.enqueue(task)
         resumeMaintenance()
     }

@@ -160,6 +160,7 @@ targets:
       - path: App/Sources/LaunchGuard.swift
       - path: App/Sources/MaintenanceQueue.swift
       - path: App/Sources/Log.swift
+      - path: App/Sources/StandardErrorLog.swift
       - path: App/Sources/UpdateConfiguration.swift
       - path: App/Tests
     dependencies:

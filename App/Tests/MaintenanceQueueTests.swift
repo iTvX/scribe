@@ -10,6 +10,10 @@ final class FakeMaintenanceEngine: MaintenanceEngine {
         isInMaintenance = true
     }
 
+    func reloadFrontend() {
+        log.append("frontend")
+    }
+
     func startSync() -> Bool {
         log.append("sync")
         isInMaintenance = true
@@ -63,6 +67,35 @@ final class FakeMaintenanceEngine: MaintenanceEngine {
         queue.enqueue(.reload)
         queue.enqueue(.sync)
         #expect(queue.pending == [.reload, .sync])
+    }
+
+    @Test func aFrontendReloadFinishesAtOnceAndTheNextTaskStarts() {
+        engine.isInMaintenance = true
+        queue.enqueue(.reloadFrontend)
+        queue.enqueue(.sync)
+        engine.isInMaintenance = false
+        queue.resume()
+        #expect(engine.log == ["frontend", "sync"])
+        #expect(queue.pending.isEmpty)
+    }
+
+    @Test func aReloadCoversAFrontendReload() {
+        engine.isInMaintenance = true
+        queue.enqueue(.reloadFrontend)
+        queue.enqueue(.sync)
+        queue.enqueue(.reload)
+        #expect(queue.pending == [.sync, .reload])
+        queue.enqueue(.reloadFrontend)
+        #expect(queue.pending == [.sync, .reload])
+    }
+
+    @Test func aFrontendReloadAfterASyncWaitsForIt() {
+        queue.enqueue(.sync)
+        queue.enqueue(.reloadFrontend)
+        #expect(engine.log == ["sync"])
+        engine.isInMaintenance = false
+        queue.resume()
+        #expect(engine.log == ["sync", "frontend"])
     }
 
     @Test func runsOneTaskAtATime() {

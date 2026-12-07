@@ -4,6 +4,10 @@
 public enum ServerNotification {
     /// Restart librime and deploy everything again.
     public static let reload = "io.github.itvx.inputmethod.Scribe.ReloadNotification"
+    /// Deploy squirrel.yaml and scribe.yaml again and apply them, keeping
+    /// librime and every session running: for changes to the frontend's own
+    /// settings only, such as the appearance.
+    public static let reloadFrontend = "io.github.itvx.inputmethod.Scribe.ReloadFrontendNotification"
     /// Synchronize user data with the sync directory.
     public static let sync = "io.github.itvx.inputmethod.Scribe.SyncNotification"
     /// Turn ASCII mode on or off; the object is "ascii" or "nascii".

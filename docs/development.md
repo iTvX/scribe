@@ -116,7 +116,7 @@ Scripts/check-gate.sh
 
 ## 查看日志
 
-librime 的日志在 `~/Library/Logs/Scribe`。中书自己用系统的统一日志，子系统是 `io.github.itvx.inputmethod.Scribe`。可以在「控制台」里按子系统过滤，也可以在终端里看：
+librime 的日志在 `~/Library/Logs/Scribe`。librime-lua 等插件带着自己的一份 glog，只写标准错误，而系统把输入法的标准错误丢给 `/dev/null`，所以作为输入法运行时，中书把标准错误接到同一目录的 `stderr.log`（librime 自己的错误也会在这里再出现一次）。文件超过 1 MB 时改名为 `stderr.old.log`、另起一个，每十分钟检查一次。命令行参数（`--replay` 等）不改标准错误。中书自己用系统的统一日志，子系统是 `io.github.itvx.inputmethod.Scribe`。可以在「控制台」里按子系统过滤，也可以在终端里看：
 
 ```bash
 log show --last 10m --info --predicate 'subsystem == "io.github.itvx.inputmethod.Scribe"'
