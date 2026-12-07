@@ -32,19 +32,35 @@ struct SettingsDirectories {
         isLive = location.isLive
     }
 
-    /// After a save: posts Reload to the installed Scribe when it is live
+    /// What the running Scribe does after a save.
+    enum Reload {
+        /// default.custom.yaml: restart librime and deploy everything.
+        case everything
+        /// scribe.custom.yaml: deploy the frontend's settings again; librime
+        /// and the sessions keep running.
+        case frontend
+
+        var notification: String {
+            switch self {
+            case .everything: ServerNotification.reload
+            case .frontend: ServerNotification.reloadFrontend
+            }
+        }
+    }
+
+    /// After a save: asks the installed Scribe to reload when it is live
     /// and running, and says what happens next.
     @MainActor
-    func announce(_ result: PatchSaveResult) -> (message: String, postedReload: Bool) {
+    func announce(_ result: PatchSaveResult, reload: Reload) -> (message: String, postedReload: Bool) {
         var message: String
         var posted = false
         if !isLive {
             message = "已保存（测试目录，没有通知中书）"
         } else if isScribeRunning {
             DistributedNotificationCenter.default().postNotificationName(
-                Notification.Name(ServerNotification.reload), object: nil, userInfo: nil, deliverImmediately: true)
+                Notification.Name(reload.notification), object: nil, userInfo: nil, deliverImmediately: true)
             posted = true
-            message = "已保存，中书正在重新部署"
+            message = reload == .everything ? "已保存，中书正在重新部署" : "已保存，中书正在应用新设置"
         } else {
             message = "已保存，中书下次启动时生效"
         }
