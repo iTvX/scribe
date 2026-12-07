@@ -1,6 +1,7 @@
 #!/bin/bash
-# Registers Scribe's input sources for the logged-in user. Shared data was
-# prebuilt before signing; installation must not change the sealed app.
+# Registers Scribe's input sources for the logged-in user and quits a copy
+# still running old code. Shared data was prebuilt before signing;
+# installation must not change the sealed app.
 # Enabling and selecting input sources is left to the user.
 # $2 is the install location, /Library/Input Methods.
 
@@ -13,6 +14,18 @@ if [[ -z "${console_user}" || "${console_user}" == "root" || "${console_user}" =
 fi
 
 console_uid="$(/usr/bin/id -u "${console_user}")"
+
+# preinstall quit the old copy, but a key typed before the bundle was
+# replaced starts it again, and that process keeps running the old code until
+# the next login. Quit any copy still running, so the next key starts this
+# version. Wait two seconds first, so that the restart is not taken for a
+# crash at startup (see LaunchGuard), which would start Scribe without Rime.
+if /usr/bin/pgrep -f "^${executable}" >/dev/null; then
+  /bin/sleep 2
+  /bin/launchctl asuser "${console_uid}" \
+    /usr/bin/sudo -u "${console_user}" "${executable}" --quit || true
+fi
+
 receipt="/var/db/receipts/io.github.itvx.inputmethod.Scribe.plist"
 previous_stamp="$(/usr/bin/stat -f '%i:%m:%c' "${receipt}" 2>/dev/null || true)"
 if /bin/launchctl asuser "${console_uid}" \
