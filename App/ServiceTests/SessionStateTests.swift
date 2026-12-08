@@ -82,16 +82,21 @@ extension RecoveryTests {
         #expect(fixture.panel.visible)
     }
 
-    /// librime gives new sessions the IDs of dropped ones. After a sync, a
-    /// client that has not typed since must neither use nor close another
-    /// client's session.
-    @Test func afterASyncClientsNeverShareOrCloseEachOthersSessions() throws {
+    /// librime gives new sessions the IDs of dropped ones. After a reload or
+    /// a sync, a client that has not typed since must neither use nor close
+    /// another client's session.
+    @Test(arguments: ["reload", "sync"])
+    func afterDroppingSessionsClientsNeverShareOrCloseEachOthers(task: String) throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }
         let clients = try (0..<4).map { index in
             try fixture.makeClient(schema: "scribe_test", bundleID: "example.App\(index)")
         }
-        #expect(fixture.service.startSync())
+        if task == "reload" {
+            fixture.service.reload()
+        } else {
+            #expect(fixture.service.startSync())
+        }
         fixture.engine.joinMaintenance()
 
         // Only the last client types after the sync.

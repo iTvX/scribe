@@ -115,8 +115,19 @@ public final class LibrimeEngine: RimeEngine {
     }
 
     /// Every session is about to be dropped.
-    private func startNewGeneration() {
+    func startNewGeneration() {
         currentGeneration.withLock { $0 += 1 }
+    }
+
+    /// Whether librime has a session with this number, whatever generation;
+    /// for tests.
+    func librimeHasSession(numbered rawValue: UInt) -> Bool {
+        api.pointee.find_session(RimeSessionId(rawValue))
+    }
+
+    /// Destroys librime's session with this number, whatever generation; for tests.
+    func destroyLibrimeSession(numbered rawValue: UInt) {
+        _ = api.pointee.destroy_session(RimeSessionId(rawValue))
     }
 
     /// Starts deploying in librime's maintenance thread. With `fullCheck`

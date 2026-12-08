@@ -1,59 +1,49 @@
 import Foundation
-import RimeKit
+@testable import RimeKit
 import Testing
 
 /// librime's session IDs are the addresses of its sessions and come back for
-/// new sessions. An ID from before a restart or a sync must never name a
-/// session again, or a client that has not typed since would take over, and
-/// later destroy, another client's session.
+/// new sessions once old ones are gone, so after a restart or a sync an old
+/// ID could name another client's session. An ID from an older generation
+/// must never count as a session, whatever number librime has reused.
+///
+/// These tests start a new generation without dropping librime's sessions,
+/// so other suites' sessions stay usable; the service tests restart and sync
+/// for real.
 @MainActor @Suite(.serialized) struct SessionGenerationTests {
-    private var configuration: RimeConfiguration {
-        RimeConfiguration(
-            sharedDataDirectory: TestEngine.fixtures,
-            userDataDirectory: TestEngine.userDirectory,
-            logDirectory: TestEngine.logDirectory,
-            minimumLogLevel: 1,
-            appName: TestEngine.appName
-        )
-    }
+    let engine = TestEngine.engine
 
-    @Test func anIDFromBeforeARestartNamesNoSession() throws {
-        let engine = TestEngine.engine
-        // Several, so that the new session is likely to reuse one's address.
-        let old = try (0..<4).map { _ in try #require(engine.createSession()) }
-        engine.stop()
-        engine.start(configuration)
-        let new = try #require(engine.createSession())
-        defer { engine.destroySession(new) }
-
-        for id in old {
-            #expect(!engine.sessionExists(id))
-            // Closing the old client's session must not close the new one.
-            engine.destroySession(id)
-        }
-        #expect(engine.sessionExists(new))
-        #expect(new.generation > old[0].generation)
-    }
-
-    @Test func anIDFromBeforeASyncNamesNoSession() throws {
-        let engine = TestEngine.engine
+    @Test func anIDFromAnOlderGenerationNamesNoSession() throws {
         let old = try #require(engine.createSession())
-        _ = engine.syncUserData()
-        engine.joinMaintenance()
+        engine.startNewGeneration()
         let new = try #require(engine.createSession())
-        defer { engine.destroySession(new) }
+        defer {
+            engine.destroySession(new)
+            engine.destroyLibrimeSession(numbered: old.rawValue)
+        }
 
+        #expect(new.generation == old.generation + 1)
+        // librime still has the old session; the old ID no longer reaches it.
+        #expect(engine.librimeHasSession(numbered: old.rawValue))
         #expect(!engine.sessionExists(old))
-        engine.destroySession(old)
         #expect(engine.sessionExists(new))
     }
 
-    @Test func idsKeepWorkingWithinAGeneration() throws {
-        let engine = TestEngine.engine
-        let id = try #require(engine.createSession())
-        #expect(engine.sessionExists(id))
-        #expect(id.generation == engine.sessionGeneration)
-        engine.destroySession(id)
-        #expect(!engine.sessionExists(id))
+    @Test func destroyingAnIDFromAnOlderGenerationDestroysNothing() throws {
+        let old = try #require(engine.createSession())
+        engine.startNewGeneration()
+        defer { engine.destroyLibrimeSession(numbered: old.rawValue) }
+
+        engine.destroySession(old)
+        // Had librime given this number to another client, it would still be there.
+        #expect(engine.librimeHasSession(numbered: old.rawValue))
+    }
+
+    @Test func notificationsCarryTheGenerationTheyWereSentIn() throws {
+        let session = try #require(engine.createSession())
+        defer { engine.destroySession(session) }
+        #expect(session.generation == engine.sessionGeneration)
+        #expect(session == RimeSessionID(rawValue: session.rawValue, generation: engine.sessionGeneration))
+        #expect(session != RimeSessionID(rawValue: session.rawValue, generation: engine.sessionGeneration - 1))
     }
 }
