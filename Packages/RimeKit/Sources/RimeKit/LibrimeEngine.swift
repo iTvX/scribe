@@ -104,8 +104,19 @@ public final class LibrimeEngine: RimeEngine {
     /// Finalizes librime, closing all sessions. `start` may be called again.
     public func stop() {
         guard isRunning else { return }
+        startNewGeneration()
         api.pointee.finalize()
         isRunning = false
+    }
+
+    /// The generation of sessions created now; see `RimeSessionID`.
+    public var sessionGeneration: Int {
+        currentGeneration.withLock { $0 }
+    }
+
+    /// Every session is about to be dropped.
+    private func startNewGeneration() {
+        currentGeneration.withLock { $0 += 1 }
     }
 
     /// Starts deploying in librime's maintenance thread. With `fullCheck`
@@ -133,24 +144,31 @@ public final class LibrimeEngine: RimeEngine {
     }
 
     /// Starts synchronizing user data with the sync directory, in librime's
-    /// maintenance thread. librime closes all sessions first.
+    /// maintenance thread. librime closes all sessions first, even when it
+    /// then refuses to start.
     @discardableResult
     public func syncUserData() -> Bool {
-        api.pointee.sync_user_data()
+        startNewGeneration()
+        return api.pointee.sync_user_data()
     }
 
     /// Nil while librime is not running.
     public func createSession() -> RimeSessionID? {
         guard isRunning else { return nil }
         let id = api.pointee.create_session()
-        return id == 0 ? nil : RimeSessionID(rawValue: UInt(id))
+        return id == 0 ? nil : RimeSessionID(rawValue: UInt(id), generation: sessionGeneration)
     }
 
+    /// False for an ID from before the last restart or sync, even if librime
+    /// has given its number to a new session since.
     public func sessionExists(_ session: RimeSessionID) -> Bool {
-        api.pointee.find_session(RimeSessionId(session.rawValue))
+        session.generation == sessionGeneration && api.pointee.find_session(RimeSessionId(session.rawValue))
     }
 
+    /// Does nothing for an ID from before the last restart or sync, which may
+    /// now be another client's session.
     public func destroySession(_ session: RimeSessionID) {
+        guard session.generation == sessionGeneration else { return }
         _ = api.pointee.destroy_session(RimeSessionId(session.rawValue))
     }
 
@@ -334,6 +352,10 @@ private func dataSize<T>(of type: T.Type) -> Int32 {
     Int32(MemoryLayout<T>.stride - MemoryLayout<Int32>.stride)
 }
 
+/// The generation of sessions librime has now; read from librime's threads
+/// for notifications.
+private let currentGeneration = OSAllocatedUnfairLock<Int>(initialState: 0)
+
 /// The latest "deploy" notification value: "start", "success" or "failure".
 /// Written from librime's maintenance thread.
 private let lastDeployResult = OSAllocatedUnfairLock<String?>(initialState: nil)
@@ -346,7 +368,7 @@ private func handleNotification(
 ) {
     guard let type, let value else { return }
     let notification = RimeNotification(
-        sessionID: RimeSessionID(rawValue: UInt(session)),
+        sessionID: RimeSessionID(rawValue: UInt(session), generation: currentGeneration.withLock { $0 }),
         type: String(cString: type),
         value: String(cString: value)
     )
