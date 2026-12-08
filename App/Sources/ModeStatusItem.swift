@@ -6,7 +6,10 @@ import AppKit
 final class ModeStatusItem {
     private var item: NSStatusItem?
 
-    var isEnabled = true {
+    /// Off until squirrel.yaml and scribe.yaml have been read, so that with
+    /// `status_icon: false` the item never shows for a moment at launch.
+    /// RimeService sets it after every deploy of the frontend's files.
+    var isEnabled = false {
         didSet { refresh() }
     }
 

@@ -4,7 +4,7 @@ import Testing
 // Suppress only the menu bar UI. RimeService, LaunchGuard and the engine
 // notification-handler binding are the production implementations.
 @MainActor final class ModeStatusItem {
-    var isEnabled = true
+    var isEnabled = false
     var isScribeCurrent = false
     var title = ""
 }
