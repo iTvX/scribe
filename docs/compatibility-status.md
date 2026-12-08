@@ -52,7 +52,7 @@
 | 方案 `style` 切换 | 完成 | App `FrontendConfigTests.aSchemasStyleOverridesSquirrelYAML`（真 librime：方案的 style 盖过 squirrel.yaml，外观和会话的显示方式都跟着变）、`InputAdapterTests.theSessionsSchemaIsReported`；Core `InputSessionTests.theSchemaIsReportedOncePerSession`；Config `LibrimeConfigTests.schemaStyleThroughLibrime` | |
 | 失焦、切换输入法、脚本切走时上屏 | 完成 | 回放 `commit-composition`；App `InputAdapterTests.deactivatingNeverDropsText`、`finishingCommitsToTheLastClient`、`InputSourceInstallerTests.scribeIsCurrentInEitherMode` | 手动 B10、B11、B13 |
 | 输入法菜单 | 完成 | App `menuOffersTheMaintenanceCommandsInOrder`、`everyLanguageHasEveryString` | 手动 B12 |
-| 启动保护（2 秒内重启不加载 Rime，语音提示） | 完成 | App `LaunchGuardTests` | 语音提示和恢复手动 M6、M7 |
+| 启动保护（2 秒内重启不加载 Rime，语音提示） | 完成 | App `LaunchGuardTests`、ServiceTests `finalizingRecordsACleanQuitForTheGuard` | 语音提示和恢复手动 M6、M7；正常退出后马上被系统重新启动不算（鼠须管算），手动 M8 |
 
 ## 命令行和外部
 

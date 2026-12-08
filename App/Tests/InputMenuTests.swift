@@ -74,6 +74,42 @@ import Testing
         #expect(!guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1003)))
     }
 
+    /// The system starts an input method again at once when an update or
+    /// `--quit` quits it; that is not a crash.
+    @Test func aRelaunchAfterACleanQuitIsFine() {
+        defer { try? FileManager.default.removeItem(at: file) }
+        let guard_ = LaunchGuard(file: file)
+        _ = guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1000))
+        guard_.recordCleanQuit()
+        #expect(!guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1000.3)))
+    }
+
+    @Test func aCleanQuitCountsOnlyForItsOwnLaunch() {
+        defer { try? FileManager.default.removeItem(at: file) }
+        let guard_ = LaunchGuard(file: file)
+        _ = guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1000))
+        guard_.recordCleanQuit()
+        #expect(!guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1000.5)))
+        // This launch crashes before it quits.
+        #expect(guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1001)))
+    }
+
+    /// Up to 0.2.2 the file held only the launch time.
+    @Test func aRecordFromAnOlderVersionCountsAsNotQuitCleanly() throws {
+        defer { try? FileManager.default.removeItem(at: file) }
+        try JSONEncoder().encode(Double(1000)).write(to: file)
+        let guard_ = LaunchGuard(file: file)
+        #expect(guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1001)))
+        guard_.recordCleanQuit()
+        #expect(!guard_.isRelaunchTooSoon(now: Date(timeIntervalSince1970: 1001.5)))
+    }
+
+    @Test func aCleanQuitWithoutALaunchWritesNothing() {
+        defer { try? FileManager.default.removeItem(at: file) }
+        LaunchGuard(file: file).recordCleanQuit()
+        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
     @Test func aDamagedRecordIsIgnored() throws {
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("not a date".utf8).write(to: file)

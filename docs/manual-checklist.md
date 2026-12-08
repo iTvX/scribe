@@ -47,6 +47,7 @@
 | M5 | 菜单 → 重新部署 | 通知中心里有中书的「正在部署…」，接着换成「部署完成。」，不弹横幅也不要求授权 |
 | M6 | 在终端运行 `killall Scribe; open -g "$HOME/Library/Input Methods/Scribe.app"; sleep 1; killall Scribe; open -g "$HOME/Library/Input Methods/Scribe.app"` | 听到语音提示「中书启动时崩溃了……」 |
 | M7 | 紧接 M6，在文本编辑里切到中书输入 `nihao`，再选菜单 → 重新部署，然后再输入 `nihao` | 第一次字母原样进入文稿；重新部署后出现候选窗 |
+| M8 | 用安装包装的中书：在终端运行 `"/Library/Input Methods/Scribe.app/Contents/MacOS/Scribe" --quit`，马上在文本编辑里用中书打 `ni`；一秒内再运行一次同样的命令，再打 `ni` | 没有语音提示，两次都出候选窗（正常退出后被重新启动不算启动时崩溃） |
 
 ## 终端
 
