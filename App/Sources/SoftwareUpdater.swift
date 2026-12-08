@@ -69,6 +69,23 @@ extension SoftwareUpdater: SPUUpdaterDelegate {
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         configuration(bundle: bundle)?.allowedChannels ?? []
     }
+
+    /// Sparkle asks for the administrator's password while it extracts a
+    /// package update, and the window asking to install comes next, behind
+    /// whatever app the password prompt gave focus back to. Bring it back,
+    /// and again a moment later in case the system brings that app forward
+    /// after this runs.
+    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) {
+        // Only while Sparkle's window is up (standardUserDriverWillHandleShowingUpdate).
+        guard NSApp.activationPolicy() == .regular else { return }
+        UpdateWindows.bringForward()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            MainActor.assumeIsolated {
+                guard NSApp.activationPolicy() == .regular, !NSApp.isActive else { return }
+                UpdateWindows.bringForward()
+            }
+        }
+    }
 }
 
 extension SoftwareUpdater: @preconcurrency SPUStandardUserDriverDelegate {
