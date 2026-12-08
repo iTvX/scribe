@@ -86,11 +86,17 @@ public final class CandidatePanel {
     }
 
     /// Shows `message` alone, such as a new input mode, for a moment.
+    ///
+    /// Nothing happens while the window shows candidates or input: librime
+    /// announces a mode change after the key's own update, and the message
+    /// would replace the composition and then hide the window in the middle
+    /// of it. Squirrel drops the message then too.
     public func showStatus(_ message: String, near caretRect: NSRect) {
-        guard !message.isEmpty else { return }
+        guard !message.isEmpty, !(isVisible && content.snapshot != nil) else { return }
         cancelStatus()
         content = PanelContent(nil, statusMessage: message)
         self.caretRect = caretRect
+        highlightedIndex = -1
         display(highlighting: -1)
         statusTask = Task { [weak self, statusDuration] in
             try? await Task.sleep(for: statusDuration)
@@ -108,6 +114,8 @@ public final class CandidatePanel {
         isVisible = false
         memorizedLength = 0
         pressedPage = nil
+        highlightedIndex = 0
+        displayedIndex = 0
     }
 
     private func cancelStatus() {
@@ -246,7 +254,11 @@ public final class CandidatePanel {
 
     // MARK: Mouse
 
+    /// AppKit still delivers mouse events, mouseExited among them, to a
+    /// window just ordered out with the pointer in it. They must neither
+    /// bring it back nor reach the delegate.
     private func handle(_ event: NSEvent) {
+        guard isVisible else { return }
         let point = { [panelView] in panelView.convert(event.locationInWindow, from: nil) }
         switch event.type {
         case .leftMouseDown:
@@ -261,7 +273,7 @@ public final class CandidatePanel {
         case .mouseMoved:
             mouseMoved(to: point())
         case .scrollWheel:
-            if let direction = scrollPager.page(for: ScrollPager.Event(event), vertical: currentTheme().theme.vertical) {
+            if let direction = scrollPager.page(for: ScrollPager.Event(event), vertical: panelView.theme?.vertical ?? false) {
                 delegate?.candidatePanel(self, didRequestPage: direction)
             }
         default:
@@ -274,6 +286,7 @@ public final class CandidatePanel {
     }
 
     func mouseDown(at point: CGPoint) {
+        guard isVisible else { return }
         let hit = panelView.hit(at: point)
         pressedPage = hit.page
         if let index = hit.candidate, index >= 0, index < candidateCount {
@@ -282,6 +295,7 @@ public final class CandidatePanel {
     }
 
     func mouseUp(at point: CGPoint) {
+        guard isVisible else { return }
         let hit = panelView.hit(at: point)
         if let page = hit.page, page == pressedPage {
             delegate?.candidatePanel(self, didRequestPage: page)
@@ -302,12 +316,14 @@ public final class CandidatePanel {
 
     /// Highlights the row under the mouse, only in the window.
     func mouseMoved(to point: CGPoint) {
+        guard isVisible else { return }
         if let index = panelView.hit(at: point).candidate, index != displayedIndex, index >= 0, index < candidateCount {
             display(highlighting: index)
         }
     }
 
     func mouseExited() {
+        guard isVisible else { return }
         if displayedIndex != highlightedIndex {
             display(highlighting: highlightedIndex)
         }

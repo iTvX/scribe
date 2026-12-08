@@ -78,7 +78,8 @@ class PanelView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        drawPanel(in: context)
+        // In the window, its alphaValue fades the panel, shadow included.
+        drawPanel(in: context, appliesAlpha: false)
     }
 
     private func shapes(_ text: PanelText, theme: PanelTheme) -> PanelShapes {
@@ -135,14 +136,15 @@ class PanelView: NSView {
     }
 
     /// Draws the whole panel into `context`, whose user space must be this
-    /// view's flipped coordinates.
-    func drawPanel(in context: CGContext) {
+    /// view's flipped coordinates. With `appliesAlpha`, the theme's alpha
+    /// fades everything together, as the window's alphaValue does on screen;
+    /// the window passes false, or the panel would be faded twice.
+    func drawPanel(in context: CGContext, appliesAlpha: Bool = true) {
         guard let theme, let text else { return }
         let shapes = shapes(text, theme: theme)
 
         context.saveGState()
-        // The window's alphaValue fades everything together.
-        let fades = theme.alpha < 1
+        let fades = appliesAlpha && theme.alpha < 1
         if fades {
             context.setAlpha(theme.alpha)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
