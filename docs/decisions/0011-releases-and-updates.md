@@ -52,6 +52,7 @@
 
 - 输入法绝不能在用户打字时抢焦点。用 Sparkle 的 gentle reminders：每天的定时检查发现新版本时，Sparkle 不自己显示窗口（`standardUserDriverShouldHandleShowingScheduledUpdate` 返回 false），中书发一条安静的系统通知（和部署提示一样用 provisional 授权，不弹授权对话框）。
 - 用户点通知或选「检查更新…」时才打开 Sparkle 的窗口；这时临时切成普通应用并激活，更新会话结束后切回 accessory，和鼠须管一样。
+- 安装包要管理员密码，Sparkle 在解压时弹出系统的密码框；密码框关掉后，系统把焦点还给用户之前的应用，下一步「安装并重新启动」的窗口就落在它后面。所以解压完成时（`updater(_:didExtractUpdate:)`）再请求激活，并用 `orderFrontRegardless` 把 Sparkle 的窗口放回最前，半秒后中书仍不是前台应用就再做一次。鼠须管没有这一步。
 
 ### 不自动安装
 
