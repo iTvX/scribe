@@ -21,6 +21,31 @@ import Testing
         )
     }
 
+    /// A vertical panel picks its side of the caret by how far up its own
+    /// screen the caret is; Squirrel measured from y = 0, which goes wrong on
+    /// a screen above or below the main one.
+    @Test func aVerticalPanelPicksItsSideOnASecondaryScreen() {
+        func place(screen: CGRect, caretY: CGFloat) -> CGRect {
+            PanelPlacement.place(PanelPlacement.Input(
+                caret: CGRect(x: 700, y: caretY, width: 2, height: 18),
+                screen: screen,
+                size: CGSize(width: 112, height: 220),
+                contentRect: CGRect(x: 0, y: 0, width: 200, height: 100),
+                isOversized: false,
+                preeditHeight: nil,
+                vertical: true,
+                memorizeSize: false,
+                edgeInset: inset,
+                pagingOffset: 0
+            )).frame
+        }
+        // 50 points above the bottom of each screen: room only above the caret.
+        let onMain = place(screen: screen, caretY: 50)
+        let onScreenAbove = place(screen: screen.offsetBy(dx: 0, dy: 900), caretY: 950)
+        #expect(onScreenAbove.minY - 900 == onMain.minY)
+        #expect(onScreenAbove.minX == onMain.minX)
+    }
+
     @Test func linesGetLongerWithTheFont() {
         let horizontal = PanelPlacement.maxTextWidth(fontSize: 16, vertical: false, edgeInset: inset, screen: screen)
         #expect(abs(horizontal - (1440 * 4 / 9 - 10)) < 1e-9)

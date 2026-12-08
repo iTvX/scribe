@@ -1,11 +1,19 @@
 import Foundation
 
 /// A Rime session, as returned by `RimeEngine.createSession()`.
+///
+/// librime's IDs are the addresses of its sessions, so once a session is
+/// gone a new one can get its ID. An ID therefore also carries the
+/// generation of the engine that made it: a restart or a sync drops every
+/// session and starts a new generation, and an ID from an older generation
+/// never names a session again, even when librime reuses the number.
 public struct RimeSessionID: Hashable, Sendable {
     public let rawValue: UInt
+    public let generation: Int
 
-    public init(rawValue: UInt) {
+    public init(rawValue: UInt, generation: Int = 0) {
         self.rawValue = rawValue
+        self.generation = generation
     }
 }
 

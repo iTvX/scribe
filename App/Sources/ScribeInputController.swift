@@ -27,11 +27,13 @@ final class ScribeInputController: IMKInputController {
         let client = IMKTextClient(sender, controller: self)
         Log.input.info("Activated for \(client?.bundleIdentifier ?? "unknown client", privacy: .public)")
         // This process only sees its own modifier events; ask the session
-        // for the Caps Lock state.
-        let capsLockOn = CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift)
+        // for the Caps Lock state and the modifiers held now.
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let capsLockOn = flags.contains(.maskAlphaShift)
+        let held = KeyInput.flags(flags)
         let state = state
         let layout = MainActor.assumeIsolated {
-            state.adapter.activate(capsLockOn: capsLockOn, client: client)
+            state.adapter.activate(capsLockOn: capsLockOn, heldModifiers: held, client: client)
         }
         if let layout {
             client?.overrideKeyboard(named: layout)

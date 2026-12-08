@@ -68,6 +68,17 @@ struct KeyInput: Equatable, Sendable {
         }
     }
 
+    /// The modifiers the hardware holds now, from `CGEventSource`.
+    static func flags(_ flags: CGEventFlags) -> MacModifierFlags {
+        var result: MacModifierFlags = []
+        if flags.contains(.maskShift) { result.insert(.shift) }
+        if flags.contains(.maskControl) { result.insert(.control) }
+        if flags.contains(.maskAlternate) { result.insert(.option) }
+        if flags.contains(.maskCommand) { result.insert(.command) }
+        if flags.contains(.maskAlphaShift) { result.insert(.capsLock) }
+        return result
+    }
+
     static func flags(_ flags: NSEvent.ModifierFlags) -> MacModifierFlags {
         var result: MacModifierFlags = []
         if flags.contains(.shift) { result.insert(.shift) }
@@ -127,14 +138,16 @@ final class InputAdapter {
     var currentSchemaID: String? { session.currentSchemaID }
 
     /// The input method became active for the client. It gets no modifier
-    /// event for keys already locked, so the Caps Lock state comes from the
-    /// hardware. The Rime session starts now, if it has not yet, so the
-    /// first key does not wait for it.
+    /// event for keys already locked or held, so the modifiers come from the
+    /// hardware: what this adapter last saw may be long gone, as when the
+    /// keys were let go in another window, and an event that looks unchanged
+    /// against it would be swallowed. The Rime session starts now, if it has
+    /// not yet, so the first key does not wait for it.
     ///
     /// Returns the keyboard layout the client should type with while Scribe
     /// is active, from `keyboard_layout`, or nil to keep the last one.
     @discardableResult
-    func activate(capsLockOn: Bool, client: TextClient? = nil) -> String? {
+    func activate(capsLockOn: Bool, heldModifiers: MacModifierFlags = [], client: TextClient? = nil) -> String? {
         session.start()
         onActivate?()
         if let client {
@@ -142,10 +155,9 @@ final class InputAdapter {
             session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         }
         onStateChange?()
+        modifiers = heldModifiers.subtracting(.capsLock)
         if capsLockOn {
             modifiers.insert(.capsLock)
-        } else {
-            modifiers.remove(.capsLock)
         }
         guard case .named(let layout) = configuration.keyboardLayout else { return nil }
         return layout
@@ -218,6 +230,15 @@ final class InputAdapter {
     /// Whether a librime notification concerns this adapter's session.
     func owns(_ notification: RimeNotification) -> Bool {
         session.owns(notification.sessionID)
+    }
+
+    /// Commits what is being composed, unconverted, to the client of the last
+    /// event, keeping it as this adapter's client: librime is about to drop
+    /// every session, which would otherwise leave the input marked in the
+    /// client and in the window, where no key could clear it.
+    func commitBeforeSessionsAreDropped() {
+        guard let client else { return }
+        commitComposition(client: client)
     }
 
     /// Commits what was typed and hides the window, for when Scribe stops

@@ -59,6 +59,75 @@ extension RecoveryTests {
         #expect(a.text.commits.isEmpty)
     }
 
+    /// Deploy drops every session; what the active client was composing is
+    /// committed first, as losing focus would, instead of staying marked in
+    /// the client and the window with nothing behind it.
+    @Test func aReloadCommitsTheActiveCompositionAndClearsTheWindow() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.type("n", into: a)
+        #expect(a.text.marked.text == "　")
+        #expect(fixture.panel.visible)
+
+        fixture.service.reload()
+        fixture.engine.joinMaintenance()
+
+        #expect(a.text.commits == ["n"])
+        #expect(a.text.marked.text.isEmpty)
+        #expect(!fixture.panel.visible)
+        // Typing goes on in a new session.
+        fixture.type("n", into: a)
+        #expect(fixture.panel.visible)
+    }
+
+    /// librime gives new sessions the IDs of dropped ones. After a reload or
+    /// a sync, a client that has not typed since must neither use nor close
+    /// another client's session.
+    @Test(arguments: ["reload", "sync"])
+    func afterDroppingSessionsClientsNeverShareOrCloseEachOthers(task: String) throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let clients = try (0..<4).map { index in
+            try fixture.makeClient(schema: "scribe_test", bundleID: "example.App\(index)")
+        }
+        if task == "reload" {
+            fixture.service.reload()
+        } else {
+            #expect(fixture.service.startSync())
+        }
+        fixture.engine.joinMaintenance()
+
+        // Only the last client types after the sync.
+        let last = try #require(clients.last)
+        fixture.activate(last)
+        fixture.type("n", into: last)
+        let lastSession = try #require(last.adapter.sessionID)
+        for client in clients.dropLast() {
+            client.adapter.close()
+        }
+        #expect(fixture.engine.sessionExists(lastSession))
+        #expect(fixture.engine.input(in: lastSession) == "n")
+    }
+
+    /// Another app can cancel a logout after Scribe closed librime for it;
+    /// typing must still work afterwards.
+    @Test func aCancelledLogoutStartsLibrimeAgainOnTheNextKey() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+
+        fixture.service.finalizeForPowerOff()
+        #expect(!fixture.engine.isRunning)
+
+        fixture.type("n", into: a)
+        #expect(fixture.engine.isRunning)
+        #expect(a.text.marked.text == "　")
+        #expect(fixture.panel.visible)
+    }
+
     @Test func lateDeactivationDoesNotHideTheNewClientsCandidates() throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }
@@ -333,8 +402,11 @@ extension RecoveryTests {
 
         """.write(to: shared.appending(path: "default.yaml"), atomically: true, encoding: .utf8)
         engine.notificationHandler = nil
-        engine.start(RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user,
-                                       minimumLogLevel: 2, appName: "rime.scribe-state-tests"))
+        let configuration = RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user,
+                                              minimumLogLevel: 2, appName: "rime.scribe-state-tests")
+        // Reloads and restarts use these directories too, never the user's own.
+        service.engineConfiguration = { configuration }
+        engine.start(configuration)
         #expect(engine.deploy())
         service.startMaintenance(fullCheck: true)
         engine.joinMaintenance()

@@ -96,9 +96,12 @@ enum PanelPlacement {
 
         var memorizedLength = input.memorizedLength
         var contentRect = input.contentRect
+        // How far up its screen the caret is. Squirrel divides by the height
+        // alone, which picks the wrong side on a screen not at y = 0.
+        let caretHeightOnScreen = (caret.midY - screen.minY) / screen.height
         // Squirrel's condition, operator precedence included: the second
         // half applies even without memorize_size.
-        if input.memorizeSize && (input.vertical && caret.midY / screen.height < 0.5)
+        if input.memorizeSize && (input.vertical && caretHeightOnScreen < 0.5)
             || (input.vertical && caret.minX + max(contentRect.width, memorizedLength) + input.edgeInset.width * 2 > screen.maxX) {
             if contentRect.width >= memorizedLength {
                 memorizedLength = contentRect.width
@@ -115,7 +118,7 @@ enum PanelPlacement {
         var frame = CGRect(origin: .zero, size: size)
         if input.vertical {
             // Stay on one side of the caret so the panel does not jump.
-            if caret.midY / screen.height >= 0.5 {
+            if caretHeightOnScreen >= 0.5 {
                 frame.origin.y = caret.minY - caretGap - frame.height + input.pagingOffset
             } else {
                 frame.origin.y = caret.maxY + caretGap

@@ -179,6 +179,80 @@ private final class Recorder: CandidatePanelDelegate {
         #expect(recorder.calls == [.caret(.towardStart), .caret(.towardEnd)])
     }
 
+    /// AppKit delivers mouseExited to a window just ordered out with the
+    /// pointer in it, and the panel used to show itself again with stale
+    /// candidates, or a status message, and leave them up.
+    @Test func mouseEventsAfterHidingNeitherShowNorSelect() throws {
+        let (panel, recorder) = panel()
+        panel.show(Fixtures.pinyinPage, near: caret)
+        let other = try center(of: 3, in: panel)
+        let first = try center(of: 0, in: panel)
+        panel.mouseMoved(to: other)
+        panel.hide()
+
+        panel.mouseExited()
+        panel.mouseMoved(to: other)
+        panel.mouseDown(at: first)
+        panel.mouseUp(at: first)
+
+        #expect(!panel.isVisible)
+        #expect(panel.view.window?.isVisible != true)
+        #expect(recorder.calls.isEmpty)
+    }
+
+    @Test func aStatusUnderTheMouseHidesForGood() async throws {
+        let (panel, _) = panel()
+        panel.statusDuration = .milliseconds(30)
+        panel.show(Fixtures.pinyinPage, near: caret)
+        panel.mouseMoved(to: try center(of: 2, in: panel))
+        panel.hide()
+        panel.showStatus("中文", near: caret)
+        try await Task.sleep(for: .milliseconds(200))
+        panel.mouseExited()
+        #expect(!panel.isVisible)
+    }
+
+    /// librime announces a mode change after the key's own update; the
+    /// message must not replace the candidates or hide them later.
+    @Test func aStatusDuringACompositionKeepsTheCandidates() async throws {
+        let (panel, _) = panel()
+        panel.statusDuration = .milliseconds(30)
+        panel.show(Fixtures.pinyinPage, near: caret)
+        panel.showStatus("繁", near: caret)
+        #expect(panel.view.text?.candidateRanges.count == 5)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(panel.isVisible)
+        panel.hide()
+    }
+
+    /// The window's alphaValue fades the panel on screen; the panel's own
+    /// drawing must not fade it a second time.
+    @Test func theThemesAlphaIsAppliedOnceInTheWindow() throws {
+        var theme = Fixtures.aqua
+        theme.alpha = 0.6
+        let (panel, _) = panel(theme)
+        panel.show(Fixtures.pinyinPage, near: caret)
+        defer { panel.hide() }
+        let layer = try #require(panel.view.layer)
+        let size = panel.view.bounds.size
+        let context = try #require(CGContext(
+            data: nil, width: Int(size.width.rounded(.up)), height: Int(size.height.rounded(.up)),
+            bitsPerComponent: 8, bytesPerRow: 0, space: PanelRenderer.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.translateBy(x: 0, y: CGFloat(context.height))
+        context.scaleBy(x: 1, y: -1)
+        layer.render(in: context)
+        // A background pixel in the middle of the right edge.
+        let data = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        let x = context.width - 3, y = context.height / 2
+        let layerAlpha = CGFloat(data[y * context.bytesPerRow + x * 4 + 3]) / 255
+        let windowAlpha = try #require(panel.view.window).alphaValue
+        // aqua's background has an alpha of its own.
+        let background = PanelTheme(theme, palette: Fixtures.lightPalette).backgroundColor.alphaComponent
+        #expect(abs(layerAlpha - background) < 0.02, "the panel's drawing faded itself: \(layerAlpha)")
+        #expect(abs(layerAlpha * windowAlpha - background * 0.6) < 0.02, "on screen: \(layerAlpha * windowAlpha)")
+    }
+
     @Test func windowShowsWhatTheRendererDraws() throws {
         var theme = Fixtures.aqua
         theme.shadowSize = 4
