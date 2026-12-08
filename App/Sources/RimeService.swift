@@ -100,6 +100,7 @@ final class RimeService {
             // Plugins such as librime-lua log here too.
             setenv("RIME_LOG_DIR", logDirectory.path(percentEncoded: false), 1)
         }
+        self.launchGuard = launchGuard
         observeServerNotifications()
         modeStatusItem.isScribeCurrent = InputSourceInstaller(system: CarbonInputSources()).isScribeCurrent
         // Install routing even when the crash guard defers engine startup:
@@ -369,10 +370,16 @@ final class RimeService {
         try? process.run()
     }
 
-    private func finalize() {
+    /// The guard this launch was recorded with, told about a clean quit.
+    private var launchGuard: LaunchGuard?
+
+    /// Closes librime when the Mac logs out or shuts down and when Scribe
+    /// quits, and notes the clean quit for the startup guard.
+    func finalize() {
         Log.app.notice("Finalizing librime")
         candidatePanel.hide()
         engine.stop()
+        launchGuard?.recordCleanQuit()
     }
 
     /// Queues a reload or a sync; it starts once librime is not busy.
