@@ -21,8 +21,9 @@ extension RimeService: MaintenanceEngine {
     /// dropped; each client starts a new one on its next key.
     func reload() {
         Log.app.notice("Redeploying")
+        finishCompositionBeforeDroppingSessions()
         engine.stop()
-        engine.start(Self.configuration(identity: identity))
+        engine.start(engineConfiguration())
         startMaintenance(fullCheck: true)
     }
 
@@ -44,6 +45,7 @@ extension RimeService: MaintenanceEngine {
     /// one on its next key.
     func startSync() -> Bool {
         Log.app.notice("Syncing user data")
+        finishCompositionBeforeDroppingSessions()
         return engine.syncUserData()
     }
 }
@@ -110,6 +112,12 @@ final class RimeService {
             Self.log(notification)
             switch notification.type {
             case "deploy":
+                if notification.value != "start" {
+                    // librime reports the result just before its maintenance
+                    // thread ends; wait for it, or the settings and themes
+                    // below would be skipped as still in maintenance.
+                    self.engine.joinMaintenance()
+                }
                 DeployMessage(event: notification.value)?.post()
                 self.resumeMaintenance()
                 if notification.value != "start" {
@@ -129,7 +137,7 @@ final class RimeService {
             if let warning { warning(message) } else { Self.speak(message) }
             return
         }
-        engine.start(Self.configuration(identity: identity))
+        engine.start(engineConfiguration())
         startMaintenance(fullCheck: false)
         candidatePanel.prepare()
     }
@@ -205,22 +213,66 @@ final class RimeService {
         Log.app.notice("Restarting librime as \(identity.codeName, privacy: .public)")
         identity.store(in: .standard)
         self.identity = identity
+        finishCompositionBeforeDroppingSessions()
         engine.stop()
-        engine.start(Self.configuration(identity: identity))
+        engine.start(engineConfiguration())
         startMaintenance(fullCheck: false)
+    }
+
+    /// Where librime runs: the user's directories, with the distribution the
+    /// last deploy chose. Tests point it at their own directories.
+    lazy var engineConfiguration: () -> RimeConfiguration = { [unowned self] in
+        Self.configuration(identity: self.identity)
+    }
+
+    /// librime drops every session in a reload, a sync or a restart. Only the
+    /// active client can be composing (the others committed when they were
+    /// deactivated), so commit its input first, as losing focus would;
+    /// otherwise it stays marked in the client and shown in the window, and
+    /// no key but a new letter clears it.
+    private func finishCompositionBeforeDroppingSessions() {
+        activeAdapter?.commitBeforeSessionsAreDropped()
+        candidatePanel.hide()
+    }
+
+    /// librime was stopped for a logout or shutdown that another app then
+    /// cancelled; it starts again with the next key or activation.
+    private var stoppedForPowerOff = false
+
+    /// Logging out or shutting down: close librime now, so the user
+    /// dictionaries are written out, as Squirrel does. Another app can still
+    /// cancel the logout, and Scribe then goes on running, so librime starts
+    /// again when it is next needed rather than never.
+    func finalizeForPowerOff() {
+        // Not after the startup guard kept librime from starting.
+        let wasRunning = engine.isRunning
+        finalize()
+        stoppedForPowerOff = wasRunning
+    }
+
+    private func restartAfterCancelledPowerOff() {
+        guard stoppedForPowerOff else { return }
+        stoppedForPowerOff = false
+        guard !engine.isRunning else { return }
+        Log.app.notice("Starting librime again after a cancelled logout")
+        // No deploy: nothing changed, and keys would go unconverted while it ran.
+        engine.start(engineConfiguration())
     }
 
     private func observeServerNotifications() {
         // Closes librime cleanly, so user dictionaries are written out, when
         // the Mac logs out or shuts down and when Scribe quits, as Squirrel
         // does before logging out.
-        let finalize: @Sendable (Notification) -> Void = { _ in
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                RimeService.shared.finalizeForPowerOff()
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 RimeService.shared.finalize()
             }
         }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main, using: finalize)
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main, using: finalize)
 
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: CarbonInputSources.selectionChanged, object: nil, queue: .main) { _ in
@@ -276,6 +328,7 @@ final class RimeService {
     }
 
     func activated(_ adapter: InputAdapter) {
+        restartAfterCancelledPowerOff()
         if activeAdapter !== adapter {
             candidatePanel.hide()
             candidatePanel.delegate = nil
@@ -295,6 +348,7 @@ final class RimeService {
         // IMK may reuse a controller for another input field without the
         // usual activation pair. The client delivering a key owns focus.
         if activeAdapter !== adapter { activated(adapter) }
+        restartAfterCancelledPowerOff()
         systemAppearanceChanged()
     }
 

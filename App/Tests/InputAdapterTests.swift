@@ -163,6 +163,27 @@ final class CallLog: TextClient, CandidatePresenting {
         #expect(engine.processedKeys == [KeyEvent(Keysym.capsLock, modifiers: .capsLock)])
     }
 
+    /// Keys let go in another window never reach this adapter. What it saw
+    /// last must not swallow the next press: activation reads the modifiers
+    /// held now.
+    @Test func heldModifiersAreSeededOnActivation() {
+        // Command+Shift pressed here, then released in another window.
+        _ = adapter.handle(input(flags([.command, .shift], code: 55)), client: log)
+        adapter.activate(capsLockOn: false, heldModifiers: [])
+        let pressed = engine.processedKeys.count
+        // Command again: a change, so Rime hears it and the app gets it.
+        #expect(!adapter.handle(input(flags(.command, code: 55)), client: log))
+        #expect(engine.processedKeys.dropFirst(pressed) == [KeyEvent(Keysym.superL, modifiers: .super)])
+    }
+
+    /// Switching to an app with Command still held, as with Command-Tab.
+    @Test func aModifierHeldAtActivationIsReleasedNormally() {
+        adapter.activate(capsLockOn: false, heldModifiers: [.command])
+        #expect(!adapter.handle(input(flags([], code: 55)), client: log))
+        // A release carries the modifiers left held, plus Release.
+        #expect(engine.processedKeys == [KeyEvent(Keysym.superL, modifiers: .release)])
+    }
+
     /// keyboard_layout, as Squirrel applies it on activation.
     @Test(arguments: [
         (KeyboardLayout.last, nil),
