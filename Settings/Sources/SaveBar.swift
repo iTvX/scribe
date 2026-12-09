@@ -9,7 +9,7 @@ struct SaveStatus: Equatable {
     var file: URL?
 }
 
-/// The bottom of an editing page: the outcome of the last save, and 还原
+/// The bottom of an editing page: the outcome of the last save, and 撤销修改
 /// and 保存.
 struct SaveBar: View {
     var status: SaveStatus?
