@@ -19,6 +19,8 @@ struct SettingsHandoff: Codable, Equatable {
     var source: SettingsProcess
     var receiver: SettingsProcess?
     var targetBuild: String
+    /// When the draft was last written: the newest orphan is restored, and
+    /// one older than a week is dropped.
     var createdAt = Date()
     var phase: Phase = .waiting
     var draft: SettingsDraft
@@ -77,12 +79,21 @@ struct SettingsHandoffStore {
             guard value.phase == .committed || value.phase == .cancelled else { throw SettingsHandoffError.invalidRecord }
             guard value.draft != draft else { return }
             value.draft = draft
+            value.createdAt = Date()
             try write(value, name: token.uuidString + ".json")
         }
     }
 
     func remove(_ token: UUID) throws {
         try locked { try FileManager.default.removeItem(at: root.appending(path: token.uuidString + ".json")) }
+    }
+
+    /// Removes a record only if nobody has claimed or changed it since it was read.
+    func discard(_ expected: SettingsHandoff) throws {
+        try locked {
+            guard try record(expected.token) == expected else { return }
+            try FileManager.default.removeItem(at: root.appending(path: expected.token.uuidString + ".json"))
+        }
     }
 
     func records() throws -> [SettingsHandoff] {

@@ -238,7 +238,7 @@ final class DefaultsModel {
     static func message(for error: PatchSaveError, file: String = "default.custom.yaml") -> String {
         switch error {
         case .changedOnDisk:
-            "\(file) 在读取之后被改过了，没有保存。点「还原」重新读取。"
+            "\(file) 在读取之后被改过了，没有保存。点「撤销修改」重新读取。"
         case .externalLink(let target):
             "\(file) 链接到中书目录外的 \(target.path)，当前只读。请先把链接替换为独立文件，再重新读取，避免修改其他程序的配置。"
         case .concurrentWrite(let backup):

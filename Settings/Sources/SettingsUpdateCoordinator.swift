@@ -11,6 +11,9 @@ final class SettingsUpdateCoordinator {
     let looks: LooksModel
     let importer: ImportModel
     var timeout: TimeInterval = 30
+    /// A draft nobody has touched for this long is dropped instead of restored.
+    static let draftLifetime: TimeInterval = 7 * 24 * 60 * 60
+    static let restoredMessage = "已恢复上次关闭时没有保存的修改，请检查后保存；不需要的话点「撤销修改」。"
     private var timer: Timer?
     private var installObserver: NSObjectProtocol?
     private var outgoing: UUID?
@@ -35,7 +38,7 @@ final class SettingsUpdateCoordinator {
     /// Returns true when restoring a session, so launch-time import/conversion
     /// automation cannot mutate its files before the draft has been restored.
     @discardableResult
-    func start(token: UUID? = nil, scheduled: Bool = true) -> Bool {
+    func start(token: UUID? = nil, scheduled: Bool = true, now: Date = .now) -> Bool {
         guard !started else { return true }
         started = true
         var restored = false
@@ -54,12 +57,10 @@ final class SettingsUpdateCoordinator {
                 incoming = token
                 session.updateMessage = "正在接续未保存的修改…"
                 restored = true
-            } else if let record = try store.records().first(where: {
-                $0.draft.userDirectory == defaults.directories.user.standardizedFileURL
-                    && !runtime.isAlive($0.source) && !($0.receiver.map(runtime.isAlive) ?? false)
-            }) {
-                // A previous receiver or source crashed. Claim the archive before
-                // enabling input, so a second launch cannot recover it concurrently.
+            } else if let record = try orphanedDraft(now: now) {
+                // A previous window quit with unsaved edits, or a receiver or source
+                // crashed. Claim the archive before enabling input, so a second
+                // launch cannot recover it concurrently.
                 try restore(record.draft)
                 guard try store.claim(record, by: runtime.process) else {
                     isQuitting = true
@@ -67,7 +68,7 @@ final class SettingsUpdateCoordinator {
                     return true
                 }
                 recovery = record.token
-                session.updateMessage = "已恢复上次更新时未保存的修改，请检查后保存。"
+                session.updateMessage = Self.restoredMessage
                 restored = true
             }
         } catch {
@@ -204,11 +205,13 @@ final class SettingsUpdateCoordinator {
     func showLegacy() { runtime.showLegacy(session.legacyPIDs) }
 
     /// Quitting during the brief handshake would violate the single-editor
-    /// guarantee. A normal quit also checkpoints any recovered edits.
+    /// guarantee. A normal quit keeps unsaved edits for the next launch.
     func prepareToQuit() -> Bool {
         if isQuitting { store.unregister(runtime.process); return true }
         guard outgoing == nil, incoming == nil else { return false }
-        do { try checkpoint() }
+        // ⌘Q can arrive while a field is still being edited.
+        _ = runtime.flushEditing()
+        do { try keepDraft() }
         catch {
             session.updateMessage = "草稿备份未完成，窗口已保留。请保存修改后再关闭。"
             return false
@@ -231,7 +234,46 @@ final class SettingsUpdateCoordinator {
         if let recovery {
             let draft = snapshot()
             if draft.hasPendingChanges { try store.checkpoint(recovery, draft: draft) }
-            else { try store.remove(recovery); self.recovery = nil }
+            else {
+                try store.remove(recovery)
+                self.recovery = nil
+                if session.updateMessage == Self.restoredMessage { session.updateMessage = nil }
+            }
         }
+    }
+
+    /// Closing the window, ⌘Q or logging out with unsaved edits leaves them
+    /// for the next launch, which restores them like a crashed update. Only
+    /// the edits the pages mark as unsaved count: an import error or an old
+    /// window from before an update is not worth bringing back.
+    private func keepDraft() throws {
+        var draft = snapshot()
+        draft.importFailure = nil
+        draft.legacyPIDs = nil
+        let hasEdits = draft.defaults != nil || draft.looks != nil
+        if let recovery {
+            if hasEdits { try store.checkpoint(recovery, draft: draft) }
+            else { try store.remove(recovery); self.recovery = nil }
+        } else if hasEdits {
+            let record = SettingsHandoff(source: runtime.process, targetBuild: runtime.loadedBuild,
+                                         phase: .cancelled, draft: draft)
+            try store.create(record)
+            // Ours until this process is gone, so a quit that does not happen
+            // updates this draft instead of leaving a second one.
+            recovery = record.token
+        }
+    }
+
+    /// The newest draft for this user directory whose windows are all gone.
+    /// Ones untouched for `draftLifetime` are deleted instead.
+    private func orphanedDraft(now: Date) throws -> SettingsHandoff? {
+        let directory = defaults.directories.user.standardizedFileURL
+        let orphans = try store.records().filter {
+            $0.draft.userDirectory == directory
+                && !runtime.isAlive($0.source) && !($0.receiver.map(runtime.isAlive) ?? false)
+        }
+        let isStale = { (record: SettingsHandoff) in now.timeIntervalSince(record.createdAt) > Self.draftLifetime }
+        for record in orphans where isStale(record) { try? store.discard(record) }
+        return orphans.first { !isStale($0) }
     }
 }

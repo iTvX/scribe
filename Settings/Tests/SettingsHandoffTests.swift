@@ -212,6 +212,91 @@ struct SettingsHandoffTests {
         #expect(try f.store.records().isEmpty)
     }
 
+    @Test func quittingWithUnsavedEditsRestoresThemOnNextLaunch() throws {
+        let f = try Fixture()
+        let old = f.models()
+        let oldRuntime = FakeRuntime(pid: 100)
+        let first = f.coordinator(old, oldRuntime)
+        first.start(scheduled: false)
+        old.defaults.pageSize = 9
+        old.looks.set("appearance/status_message", "short")
+        old.session.selection = .looks
+        old.importer.restoreFailure("上次导入失败")
+        old.session.legacyPIDs = [42]
+        #expect(first.prepareToQuit())
+        #expect(try f.store.records().count == 1)
+        old.defaults.pageSize = 8 // A quit that did not happen, then another.
+        #expect(first.prepareToQuit())
+        old.defaults.pageSize = 9
+        #expect(first.prepareToQuit())
+        #expect(try f.store.records().count == 1)
+        #expect(try Data(contentsOf: f.user.appending(path: "scribe.custom.yaml")) == f.originalLooks)
+
+        let new = f.models()
+        let runtime = FakeRuntime(pid: 200)
+        let second = f.coordinator(new, runtime)
+        #expect(second.start(scheduled: false))
+        #expect(new.defaults.pageSize == 9)
+        #expect(new.looks.hasEdits)
+        #expect(new.session.selection == .looks)
+        #expect(new.session.updateMessage == SettingsUpdateCoordinator.restoredMessage)
+        #expect(new.importer.failureMessage == nil)
+        #expect(new.session.legacyPIDs.isEmpty)
+        #expect(!new.session.isFrozen)
+
+        // Quitting again keeps the same draft instead of piling up copies.
+        new.defaults.pageSize = 7
+        #expect(second.prepareToQuit())
+        let records = try f.store.records()
+        #expect(records.count == 1)
+        #expect(records.first?.draft.defaults?.schemas?.pageSize == 7)
+
+        let third = f.models()
+        let reopened = f.coordinator(third, FakeRuntime(pid: 300))
+        #expect(reopened.start(scheduled: false))
+        #expect(third.defaults.pageSize == 7)
+        third.defaults.revert(.schemas)
+        third.looks.revert()
+        reopened.tick()
+        #expect(try f.store.records().isEmpty)
+        #expect(third.session.updateMessage == nil)
+    }
+
+    @Test func quittingWithoutPageEditsKeepsNothing() throws {
+        let f = try Fixture()
+        let models = f.models()
+        let coordinator = f.coordinator(models, FakeRuntime(pid: 100))
+        coordinator.start(scheduled: false)
+        models.session.recipe = "iDvel/rime-ice:others/recipes/full"
+        models.importer.restoreFailure("上次导入失败")
+        #expect(coordinator.prepareToQuit())
+        #expect(try f.store.records().isEmpty)
+        let next = f.models()
+        #expect(!f.coordinator(next, FakeRuntime(pid: 200)).start(scheduled: false))
+        #expect(next.session.updateMessage == nil)
+    }
+
+    @Test func draftsUntouchedForAWeekAreDropped() throws {
+        let f = try Fixture()
+        let old = f.models()
+        old.defaults.pageSize = 9
+        let now = Date.now
+        let stale = SettingsHandoff(source: .init(pid: 100, launchedAt: 1), targetBuild: "1",
+                                    createdAt: now.addingTimeInterval(-8 * 24 * 60 * 60), phase: .cancelled, draft: old.draft)
+        try f.store.create(stale)
+        let new = f.models()
+        #expect(!f.coordinator(new, FakeRuntime(pid: 200)).start(scheduled: false, now: now))
+        #expect(new.defaults.pageSize != 9)
+        #expect(try f.store.records().isEmpty)
+
+        let recent = SettingsHandoff(source: .init(pid: 100, launchedAt: 1), targetBuild: "1",
+                                     createdAt: now.addingTimeInterval(-6 * 24 * 60 * 60), phase: .cancelled, draft: old.draft)
+        try f.store.create(recent)
+        let later = f.models()
+        #expect(f.coordinator(later, FakeRuntime(pid: 300)).start(scheduled: false, now: now))
+        #expect(later.defaults.pageSize == 9)
+    }
+
     @Test func defersDuringCompositionRecordingAndImportConfirmation() async throws {
         let f = try Fixture()
         let old = f.models()
