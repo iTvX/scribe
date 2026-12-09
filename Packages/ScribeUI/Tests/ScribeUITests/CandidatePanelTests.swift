@@ -39,6 +39,17 @@ private final class Recorder: CandidatePanelDelegate {
         return (panel, recorder)
     }
 
+    /// Waits for a status message to hide by itself. Its timer runs on the
+    /// main actor, which other suites keep busy on CI, so a fixed sleep is
+    /// sometimes too short.
+    private func hidesByItself(_ panel: CandidatePanel) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while panel.isVisible, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return !panel.isVisible
+    }
+
     private func center(of candidate: Int, in panel: CandidatePanel) throws -> CGPoint {
         let rect = try #require(panel.view.textRect(ofCandidate: candidate))
         return CGPoint(x: rect.midX, y: rect.midY)
@@ -87,8 +98,7 @@ private final class Recorder: CandidatePanelDelegate {
         // An empty update does not cut the message short.
         panel.show(CandidateSnapshot(entries: []), near: caret)
         #expect(panel.isVisible)
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(!panel.isVisible)
+        #expect(try await hidesByItself(panel))
     }
 
     @Test func candidatesReplaceTheStatusMessage() async throws {
@@ -207,7 +217,7 @@ private final class Recorder: CandidatePanelDelegate {
         panel.mouseMoved(to: try center(of: 2, in: panel))
         panel.hide()
         panel.showStatus("中文", near: caret)
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await hidesByItself(panel))
         panel.mouseExited()
         #expect(!panel.isVisible)
     }
