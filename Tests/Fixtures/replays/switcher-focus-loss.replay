@@ -1,0 +1,7 @@
+# The schema menu (F4) has no raw input. Losing focus with it open closes it,
+# as it does for typed input, so the menu does not stay in the client as
+# marked text and keep the next keys.
+@engines rime
+F4                      => handled; marked "〔方案選單〕"
+!commit-composition     => commit none; marked ""; candidates none
+n                       => marked "n"

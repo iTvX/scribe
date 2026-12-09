@@ -63,6 +63,10 @@ mkdir "${WORK}/artifacts.noindex"
 pkgutil --expand-full "${PACKAGE}" "${WORK}/artifacts.noindex/expanded"
 
 component="${WORK}/artifacts.noindex/expanded/Scribe-component.pkg"
+# An older package must replace a newer copy, so a bad release can be undone
+# by installing the one before it (Scribe-component.plist).
+grep -qF "<bundle-version/>" "${component}/PackageInfo" ||
+  fail "package skips the app when a newer version is installed (BundleIsVersionChecked)"
 grep -qF "install-location=\"/Library/Input Methods\"" "${component}/PackageInfo" ||
   fail "package does not install into /Library/Input Methods"
 for script in preinstall postinstall; do
@@ -156,10 +160,13 @@ sparkle_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString
 app_info() {
   /usr/libexec/PlistBuddy -c "Print :$1" "${APP}/Contents/Info.plist" 2>/dev/null || true
 }
-for key in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SUEnableAutomaticChecks; do
+for key in SURequireSignedFeed SUVerifyUpdateBeforeExtraction; do
   [[ "$(app_info "${key}")" == true ]] || fail "${key} is not true"
 done
-[[ "$(app_info SUAllowsAutomaticUpdates)" == false ]] || fail "SUAllowsAutomaticUpdates is not false"
+# Scribe probes the feed itself once a day (UpdateSchedule.swift).
+for key in SUEnableAutomaticChecks SUAllowsAutomaticUpdates; do
+  [[ "$(app_info "${key}")" == false ]] || fail "${key} is not false"
+done
 feed="$(app_info SUFeedURL)"
 feed_key="$(app_info SUPublicEDKey)"
 if [[ -n "${feed}" || -n "${feed_key}" ]]; then

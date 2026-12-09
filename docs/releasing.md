@@ -90,7 +90,7 @@ APPCAST_EXISTING=Tests/Fixtures/appcast/published.xml SPARKLE_KEY_FILE=/tmp/scri
 defaults write io.github.itvx.inputmethod.Scribe BetaUpdates -bool YES
 ```
 
-下次检查时生效。收到测试版的用户之后照样会收到正式版（构建号是时间戳，正式版总是更新）。
+下次检查时生效。收到测试版的用户之后照样会收到正式版（构建号是提交时间，之后合并的正式版总是更新）。
 
 ## 更新签名密钥
 

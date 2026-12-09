@@ -21,7 +21,7 @@
 #                           SKIP_NOTARIZATION=1)
 #   NOTARY_KEYCHAIN         keychain holding that profile (default: the search list)
 #   SKIP_NOTARIZATION=1     sign without notarizing, for local checks only
-#   BUILD_NUMBER            CFBundleVersion (default: UTC timestamp)
+#   BUILD_NUMBER            CFBundleVersion (default: the commit's UTC time)
 #
 # Software updates (docs/decisions/0011-releases-and-updates.md), both or
 # neither; without them the app never checks for updates:
@@ -39,7 +39,9 @@ STAGING="${OUTPUT}/root.noindex"
 BUNDLE_ID="io.github.itvx.inputmethod.Scribe"
 BUILD_BUNDLE_ID="io.github.itvx.scribe.Build"
 INSTALL_LOCATION="/Library/Input Methods"
-BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M%S)}"
+# The commit's time, not the build's: building a tag again gives the same
+# number, and an older tag can never outrank a newer release in the feed.
+BUILD_NUMBER="${BUILD_NUMBER:-$(TZ=UTC0 git -C "${ROOT}" log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)}"
 
 SIGNED=1
 case "${1:-}" in

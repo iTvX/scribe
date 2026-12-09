@@ -71,12 +71,14 @@ struct TemporaryDeploy {
                 let destination = target.appending(path: name)
                 try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
                 try copyConfigs(from: file, to: destination, ancestors: ancestors, atRoot: false, snapshotRoot: snapshotRoot)
-            } else if name.hasSuffix(".yaml"), !name.hasSuffix(".dict.yaml") {
-                let type = try fileManager.attributesOfItem(atPath: file.resolvingSymlinksInPath().path)[.type] as? FileAttributeType
-                guard exists, type == .typeRegular else {
-                    throw PatchSaveError.deployFailed("无法读取配置文件：\(file.path)")
-                }
-                try Data(contentsOf: file).write(to: target.appending(path: name))
+            } else if name.hasSuffix(".yaml"), !name.hasSuffix(".dict.yaml"), !name.hasPrefix(".") {
+                // librime treats a file it cannot open as missing, and so does
+                // this copy: a dangling link or an unreadable file must not
+                // stop every page from reading settings. Hidden files, such as
+                // an editor's lock file, are never configs.
+                let type = try? fileManager.attributesOfItem(atPath: file.resolvingSymlinksInPath().path)[.type] as? FileAttributeType
+                guard exists, type == .typeRegular, let data = try? Data(contentsOf: file) else { continue }
+                try data.write(to: target.appending(path: name))
             }
         }
     }

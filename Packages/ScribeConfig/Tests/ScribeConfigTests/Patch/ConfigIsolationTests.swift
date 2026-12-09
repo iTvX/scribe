@@ -84,6 +84,27 @@ struct ConfigIsolationTests {
 }
 
 extension ConfigIsolationTests {
+    /// An editor's lock file, a dangling dotfiles link and an unreadable file
+    /// are skipped, as librime skips them, instead of failing every page.
+    @Test func strayFilesDoNotStopReadingOrSaving() throws {
+        try workspace { root, user in
+            let file = user.appending(path: "default.custom.yaml")
+            try original.write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.createSymbolicLink(
+                atPath: user.appending(path: ".#default.custom.yaml").path, withDestinationPath: "max@host.4242:1700000000")
+            try FileManager.default.createSymbolicLink(
+                at: user.appending(path: "old.schema.yaml"), withDestinationURL: root.appending(path: "gone.yaml"))
+            let unreadable = user.appending(path: "private.yaml")
+            try "a: 1\n".write(to: unreadable, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: unreadable.path) }
+            #expect(try RimeDefaults.load(userDirectory: user, sharedDirectory: CustomPatchWriterTests.shared).pageSize == 5)
+            let writer = CustomPatchWriter(userDirectory: user, sharedDirectory: CustomPatchWriterTests.shared)
+            _ = try writer.save("default", changes: [.set("menu/page_size", 9)], expectedOriginal: original)
+            #expect(try RimeDefaults.load(userDirectory: user, sharedDirectory: CustomPatchWriterTests.shared).pageSize == 9)
+        }
+    }
+
     @Test func existingExternalLinksAreReadOnlyBeforeAndDuringSave() throws {
         try workspace { root, user in
             let original = "patch:\n  menu/page_size: 7\n"

@@ -34,7 +34,7 @@
 
 ### 构建号
 
-- `CFBundleVersion` 是构建时的 UTC 时间戳（如 `20261023120000`），也就是 appcast 里的 `sparkle:version`。Sparkle 用它比较新旧，时间戳天然单调递增。
+- `CFBundleVersion` 是所构建提交的 UTC 提交时间（如 `20261023120000`），也就是 appcast 里的 `sparkle:version`。Sparkle 用它比较新旧。main 上的提交时间随合并递增；同一个标签重新构建得到同一个构建号，旧标签重新构建也不会排到新版前面（0.2.6 及更早用的是构建时间）。
 - 写 appcast 时检查：新构建号必须全是数字，appcast 里留下的每一项都必须比它小。Sparkle 不会提供比已安装版本小的构建，这个检查防止发出一个永远不会被安装的版本。
 
 ### 测试版
@@ -50,13 +50,16 @@
 
 ### 打字时不弹窗
 
-- 输入法绝不能在用户打字时抢焦点。用 Sparkle 的 gentle reminders：每天的定时检查发现新版本时，Sparkle 不自己显示窗口（`standardUserDriverShouldHandleShowingScheduledUpdate` 返回 false），中书发一条安静的系统通知（和部署提示一样用 provisional 授权，不弹授权对话框）。
-- 用户点通知或选「检查更新…」时才打开 Sparkle 的窗口；这时临时切成普通应用并激活，更新会话结束后切回 accessory，和鼠须管一样。
-- 安装包要管理员密码，Sparkle 在解压时弹出系统的密码框；密码框关掉后，系统把焦点还给用户之前的应用，下一步「安装并重新启动」的窗口就落在它后面。所以解压完成时（`updater(_:didExtractUpdate:)`）再请求激活，并用 `orderFrontRegardless` 把 Sparkle 的窗口放回最前，半秒后中书仍不是前台应用就再做一次。鼠须管没有这一步。
+- 输入法绝不能在用户打字时抢焦点。中书自己每天探测一次 appcast（`UpdateSchedule`：启动 5 分钟后第一次，之后每 15 分钟看一次是否已满一天；`checkForUpdateInformation`），发现新版本只发一条安静的系统通知（和部署提示一样用 provisional 授权，不弹授权对话框）。
+- 不用 Sparkle 自己的定时检查：它发现的版本会一直留在更新会话里，之后选「检查更新…」只会拿出这个旧版本，就算更新的版本已经发布。0.2.6 的一次更新因此先装 0.2.5 再装 0.2.6，要两次下载、两次密码。探测不留会话，点通知或选「检查更新…」都重新取 appcast。
+- 用户点通知或选「检查更新…」时才打开 Sparkle 的窗口；Sparkle 显示更新（`standardUserDriverWillHandleShowingUpdate` 为真）或用户打开它已找到的更新（`standardUserDriverDidReceiveUserAttention`）时，临时切成普通应用并激活，更新会话结束后切回 accessory，和鼠须管一样。
+- 安装包要管理员密码，Sparkle 在解压时弹出系统的密码框；密码框关掉后，系统把焦点还给用户之前的应用，下一步「安装并重新启动」的窗口就落在它后面。所以解压完成时（`updater(_:didExtractUpdate:)`），只要 Sparkle 的窗口在为用户显示更新，就再请求激活，并用 `orderFrontRegardless` 把 Sparkle 的窗口放回最前，半秒后中书仍不是前台应用就再做一次。鼠须管没有这一步。
 
 ### 不自动安装
 
-- `SUEnableAutomaticChecks` 为真：每天自动检查，不先问用户（和鼠须管一样）。
+- 安装包不做版本检查（`Scribe-component.plist` 的 `BundleIsVersionChecked` 为假，`check-release.sh` 检查）：手动安装上一个版本的安装包就能撤回一个有问题的版本。开着版本检查时，安装器报告成功，实际跳过了比已装版本旧的 app。Sparkle 自己只会装更新的版本。
+
+- `SUEnableAutomaticChecks` 为假：关掉 Sparkle 自己的定时检查（见上），也就不会先问用户；中书自己每天探测，不先问用户（和鼠须管一样）。启动时如果用户默认值里残留了真，改回假。
 - `SUAllowsAutomaticUpdates` 为假：安装包需要管理员权限，所以从不在后台或退出时静默安装，每次都由用户确认。
 
 ### 签名私钥
