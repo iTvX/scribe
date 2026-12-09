@@ -10,7 +10,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: 0.2.6
+    MARKETING_VERSION: 0.2.7
     CURRENT_PROJECT_VERSION: 1
     # CI and packaging override this: Xcode registers macOS build products
     # with LaunchServices even when Spotlight indexing is disabled.
@@ -162,6 +162,7 @@ targets:
       - path: App/Sources/Log.swift
       - path: App/Sources/StandardErrorLog.swift
       - path: App/Sources/UpdateConfiguration.swift
+      - path: App/Sources/UpdateSchedule.swift
       - path: App/Sources/UpdateWindows.swift
       - path: App/Tests
     dependencies:

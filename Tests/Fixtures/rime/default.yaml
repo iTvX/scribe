@@ -6,3 +6,8 @@ schema_list:
 
 menu:
   page_size: 5
+
+switcher:
+  caption: "〔方案選單〕"
+  hotkeys:
+    - F4

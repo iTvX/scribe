@@ -2,11 +2,12 @@ import AppKit
 import Sparkle
 import UserNotifications
 
-/// Keeps a release build up to date with Sparkle. Sparkle checks the feed
-/// once a day; an input method must never take focus while the user types,
-/// so a scheduled check that finds an update only posts a notification, and
+/// Keeps a release build up to date with Sparkle. Once a day Scribe probes
+/// the feed (UpdateSchedule); an input method must never take focus while
+/// the user types, so a probe that finds an update only posts a notification.
 /// Sparkle's window appears when the user clicks it or chooses "Check for
-/// updates…".
+/// updates…", which always checks the feed again, so it offers the newest
+/// release.
 @MainActor
 final class SoftwareUpdater: NSObject {
     static let shared = SoftwareUpdater()
@@ -16,6 +17,12 @@ final class SoftwareUpdater: NSObject {
 
     private var controller: SPUStandardUpdaterController?
     private var bundle = Bundle.main
+    private let schedule = UpdateSchedule(defaults: .standard)
+    private var probeTimer: Timer?
+    private var isProbing = false
+    /// Sparkle's window is up for the user: from when it shows an update
+    /// until its session ends.
+    private var showsUpdate = false
 
     /// Whether this copy updates itself, and so offers "Check for updates…".
     var isAvailable: Bool {
@@ -30,12 +37,54 @@ final class SoftwareUpdater: NSObject {
         }
         self.bundle = bundle
         UNUserNotificationCenter.current().delegate = self
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+        self.controller = controller
+        // Sparkle's own daily check is off in Info.plist; a value saved in
+        // the defaults would turn it back on.
+        if controller.updater.automaticallyChecksForUpdates {
+            controller.updater.automaticallyChecksForUpdates = false
+        }
+        scheduleProbes()
         Log.app.notice("Checking for updates at \(configuration.feedURL.absoluteString, privacy: .public)")
     }
 
     func checkForUpdates() {
-        controller?.checkForUpdates(nil)
+        guard let controller else { return }
+        // False for the second or so a daily probe downloads the feed.
+        guard controller.updater.canCheckForUpdates else {
+            Log.app.notice("Not checking for updates: Sparkle is busy")
+            return
+        }
+        controller.checkForUpdates(nil)
+    }
+
+    private func scheduleProbes() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + UpdateSchedule.delayAfterLaunch) { [weak self] in
+            MainActor.assumeIsolated { self?.probeIfDue() }
+        }
+        let timer = Timer(timeInterval: UpdateSchedule.pollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.probeIfDue() }
+        }
+        timer.tolerance = 60
+        RunLoop.main.add(timer, forMode: .common)
+        probeTimer = timer
+    }
+
+    /// Looks for an update without starting one, so nothing waits in a
+    /// session for the next 检查更新….
+    private func probeIfDue() {
+        guard let updater = controller?.updater, !updater.sessionInProgress, schedule.isDue() else { return }
+        schedule.recordProbe()
+        isProbing = true
+        updater.checkForUpdateInformation()
+    }
+
+    /// Sparkle's window is showing an update: bring it in front of the app
+    /// the user was in. Scribe is a background app until the session ends.
+    private func showUpdateWindow() {
+        showsUpdate = true
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
     }
 
     /// Read again for every check, so changing BetaUpdates needs no restart.
@@ -76,14 +125,27 @@ extension SoftwareUpdater: SPUUpdaterDelegate {
     /// and again a moment later in case the system brings that app forward
     /// after this runs.
     func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) {
-        // Only while Sparkle's window is up (standardUserDriverWillHandleShowingUpdate).
-        guard NSApp.activationPolicy() == .regular else { return }
+        guard showsUpdate else { return }
         UpdateWindows.bringForward()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             MainActor.assumeIsolated {
-                guard NSApp.activationPolicy() == .regular, !NSApp.isActive else { return }
+                guard self?.showsUpdate == true, !NSApp.isActive else { return }
                 UpdateWindows.bringForward()
             }
+        }
+    }
+
+    /// Only a probe notifies; a check the user asked for shows the update.
+    @objc(updater:didFindValidUpdate:)
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        guard isProbing else { return }
+        postUpdateNotification(version: item.displayVersionString)
+    }
+
+    @objc(updater:didFinishUpdateCycleForUpdateCheck:error:)
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        if updateCheck == .updateInformation {
+            isProbing = false
         }
     }
 }
@@ -93,7 +155,9 @@ extension SoftwareUpdater: @preconcurrency SPUStandardUserDriverDelegate {
         true
     }
 
-    /// Sparkle never shows a window for a scheduled check on its own.
+    /// Sparkle never shows a window for a scheduled check on its own. With
+    /// its daily check off there are none, but a check started some other way
+    /// still only notifies.
     func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
         false
     }
@@ -101,20 +165,23 @@ extension SoftwareUpdater: @preconcurrency SPUStandardUserDriverDelegate {
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         if handleShowingUpdate {
             // The user asked, so bring Sparkle's window forward, as Squirrel does.
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate()
+            showUpdateWindow()
         } else {
             postUpdateNotification(version: update.displayVersionString)
         }
     }
 
+    /// Also called when the user opens an update Sparkle found without
+    /// showing it, which never comes through standardUserDriverWillHandleShowingUpdate.
     func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+        showUpdateWindow()
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: [Self.notificationIdentifier])
         center.removePendingNotificationRequests(withIdentifiers: [Self.notificationIdentifier])
     }
 
     func standardUserDriverWillFinishUpdateSession() {
+        showsUpdate = false
         NSApp.setActivationPolicy(.accessory)
     }
 }

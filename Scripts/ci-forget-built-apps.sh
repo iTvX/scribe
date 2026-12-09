@@ -14,7 +14,7 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 # Deepest first, so a bundle goes before the one that contains it.
 "${LSREGISTER}" -dump 2>/dev/null |
   sed -n -E 's/^path: +(.*) \(0x[0-9a-f]+\)$/\1/p' |
-  grep -F "${ROOT}/" |
+  { grep -F "${ROOT}/" || true; } |
   sort -u |
   awk '{ print length($0) "\t" $0 }' | sort -rn | cut -f2- |
   while IFS= read -r app; do

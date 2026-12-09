@@ -39,7 +39,7 @@
 	<key>TISInputSourceID</key>
 	<string>io.github.itvx.inputmethod.Scribe</string>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
+	<false/>
 	<key>SUAllowsAutomaticUpdates</key>
 	<false/>
 	<key>SURequireSignedFeed</key>

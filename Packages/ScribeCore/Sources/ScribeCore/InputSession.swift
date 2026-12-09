@@ -320,7 +320,16 @@ public final class InputSession {
     /// when the client loses focus or the input source changes, so that no
     /// text is lost.
     public func commitComposition() -> [SessionAction] {
-        guard let session = activeSession(), let input = engine.input(in: session), !input.isEmpty else { return [] }
+        guard let session = activeSession() else { return [] }
+        guard let input = engine.input(in: session), !input.isEmpty else {
+            // A menu with no typed input, such as the schema menu (F4), has
+            // nothing to commit: close it as Escape does, so it does not stay
+            // in the client and keep the next keys.
+            guard engine.status(in: session)?.isComposing == true else { return [] }
+            _ = engine.processKey(Keysym.escape, modifiers: 0, in: session)
+            clearChord()
+            return update(session)
+        }
         engine.clearComposition(in: session)
         clearChord()
         // Inserting text replaces the client's marked text.
