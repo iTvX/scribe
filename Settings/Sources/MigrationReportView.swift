@@ -63,7 +63,7 @@ struct MigrationReportView: View {
                 if let staging = userWords.staging {
                     LabeledContent {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Label(userWords.syncState.title, systemImage: userWords.syncState == .merged ? "checkmark.circle" : "clock")
+                            Label(userWords.syncState.title, systemImage: userWords.syncState.systemImage)
                             Text(staging.folder.displayPath)
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
@@ -219,6 +219,15 @@ extension UserWordsOutcome.SyncState {
         case .nextSync: "中书下次同步时合并"
         case .waiting: "等待中书同步"
         case .merged: "已合并"
+        case .lost: "同步文件夹里的副本在合并前被删除或改动，请重新导入"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .merged: "checkmark.circle"
+        case .lost: "exclamationmark.triangle"
+        case .none, .nextSync, .waiting: "clock"
         }
     }
 }

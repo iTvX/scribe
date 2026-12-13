@@ -1,49 +1,68 @@
 import CryptoKit
+import Darwin
 import Foundation
 
-/// Snapshots waiting in `<sync dir>/squirrel-import/` for Scribe's next sync.
+/// Snapshots waiting in the sync directory for Scribe's next sync.
 ///
 /// librime's sync merges `<sync dir>/*/<name>.userdb.txt` into each user
 /// dictionary that exists, then backs the dictionary up to
 /// `<sync dir>/<installation ID>/<name>.userdb.txt`. The sync directory is
-/// often shared between machines, and files in it arrive late and keep old
-/// times, so a snapshot's own time proves nothing. The installation that
-/// stages snapshots lists them, with their digests and when it staged them,
-/// in a manifest in its own user directory. Only that installation removes
-/// them, each once its own backup is newer than the staging, which means its
-/// sync ran with the snapshot in place, and only while the snapshot is still
-/// the file it wrote. Nothing else in the folder is ever touched.
+/// often shared between machines, so each staging writes a folder of its own,
+/// `squirrel-import-<UUID>`, which nobody else writes in, and lists what it
+/// staged, with digests and when, in a manifest in its own user directory.
+/// Files there arrive late and keep old times, so a snapshot's own time
+/// proves nothing: only the installation that staged a snapshot removes it,
+/// once its own backup is newer than the staging, which means its sync ran
+/// with the snapshot in place, and only while the snapshot is still the file
+/// it wrote. Nothing else in the sync directory is ever touched.
 public struct UserWordsStaging: Equatable, Sendable {
-    /// Also the installation ID of the export that writes the snapshots.
-    public static let folderName = "squirrel-import"
+    /// Each staging's folder is this and a UUID.
+    public static let folderPrefix = "squirrel-import-"
     /// The manifest's name in the staging installation's user directory.
     public static let manifestName = ".scribe-staged-user-words.json"
 
     public enum Failure: Error, Equatable {
-        /// The staging folder is a link, or a snapshot's name is taken by
-        /// something other than a file: it is not Scribe's to write in.
-        case notScribes(URL)
+        /// A snapshot to stage is not a file.
+        case notAFile(URL)
+        /// The manifest is there but cannot be read: staging more would
+        /// lose track of what it lists.
+        case unreadableManifest(URL)
     }
 
     /// A snapshot this installation staged.
     struct Staged: Codable, Equatable {
+        var folder: String
         var name: String
         var digest: String
         var stagedAt: Date
+    }
+
+    /// What a check found, by dictionary name.
+    public struct Progress: Equatable, Sendable {
+        /// Merged by this installation's sync, and removed.
+        public var merged: [String] = []
+        /// Staged and not merged yet.
+        public var pending: [String] = []
+        /// Gone or changed before any sign of a merge: not this
+        /// installation's any more, so neither merged nor waited for.
+        public var lost: [String] = []
+        /// The manifest could not be read: nothing is known or touched.
+        public var unreadable = false
+
+        public var isMerged: Bool { pending.isEmpty && lost.isEmpty && !unreadable }
     }
 
     public var syncDirectory: URL
     /// The manifest of what this installation staged; nil stages nothing
     /// that it can later remove.
     public var manifest: URL?
-
-    public var folder: URL {
-        syncDirectory.appending(path: Self.folderName, directoryHint: .isDirectory)
-    }
+    /// Where the last `stage` put the snapshots, or the sync directory.
+    public private(set) var folder: URL
 
     public init(syncDirectory: URL, manifest: URL? = nil) {
         self.syncDirectory = syncDirectory
         self.manifest = manifest
+        folder = syncDirectory
     }
 
     /// The staging of the Scribe user directory `userDirectory`, in the
@@ -51,12 +70,14 @@ public struct UserWordsStaging: Equatable, Sendable {
     /// with its manifest in `userDirectory`.
     public init(userDirectory: URL) {
         let installation = Self.installationFile(in: userDirectory)
+        let syncDirectory: URL
         if let custom = installation?.syncDirectory, custom.hasPrefix("/") {
             syncDirectory = URL(filePath: custom, directoryHint: .isDirectory)
         } else {
             syncDirectory = userDirectory.appending(path: "sync", directoryHint: .isDirectory)
         }
-        manifest = userDirectory.appending(path: Self.manifestName, directoryHint: .notDirectory)
+        self.init(syncDirectory: syncDirectory,
+                  manifest: userDirectory.appending(path: Self.manifestName, directoryHint: .notDirectory))
     }
 
     /// The installation ID in `userDirectory`'s installation.yaml.
@@ -64,64 +85,73 @@ public struct UserWordsStaging: Equatable, Sendable {
         installationFile(in: userDirectory)?.installationID
     }
 
-    /// Copies each snapshot in as `<name>.userdb.txt`, replacing one staged
-    /// before, and lists it in the manifest. Returns the folder.
+    /// Copies each snapshot, or the file it links to, into a new folder of
+    /// this staging's own as `<name>.userdb.txt`, and lists it in the
+    /// manifest. Returns the folder.
     @discardableResult
-    public func stage(_ snapshots: [String: URL], now: Date = .now) throws -> URL {
+    public mutating func stage(_ snapshots: [String: URL], now: Date = .now) throws -> URL {
         let fileManager = FileManager.default
-        guard !Self.isLink(folder) else { throw Failure.notScribes(folder) }
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        var records = Dictionary(readManifest().map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-        for (name, snapshot) in snapshots.sorted(by: { $0.key < $1.key }) {
-            let staged = file(named: name)
-            if Self.exists(staged) {
-                guard Self.isFile(staged) else { throw Failure.notScribes(staged) }
-                try fileManager.removeItem(at: staged)
+        guard var records = readManifest() else { throw Failure.unreadableManifest(manifest ?? syncDirectory) }
+        let name = Self.folderPrefix + UUID().uuidString.lowercased()
+        let folder = syncDirectory.appending(path: name, directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: syncDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            for (dictionary, snapshot) in snapshots.sorted(by: { $0.key < $1.key }) {
+                let source = snapshot.resolvingSymlinksInPath()
+                guard Self.isFile(source) else { throw Failure.notAFile(snapshot) }
+                let staged = folder.appending(path: "\(dictionary).userdb.txt", directoryHint: .notDirectory)
+                try fileManager.copyItem(at: source, to: staged)
+                records.append(Staged(folder: name, name: dictionary, digest: try Self.digest(of: staged), stagedAt: now))
             }
-            try fileManager.copyItem(at: snapshot, to: staged)
-            try fileManager.setAttributes([.modificationDate: now], ofItemAtPath: staged.path(percentEncoded: false))
-            records[name] = Staged(name: name, digest: try Self.digest(of: staged), stagedAt: now)
+            try writeManifest(records)
+        } catch {
+            // Just made, with a name nobody else uses: nothing but this
+            // staging's copies is in it.
+            try? fileManager.removeItem(at: folder)
+            throw error
         }
-        try writeManifest(records.values.sorted { $0.name < $1.name })
+        self.folder = folder
         return folder
     }
 
     /// Names this installation staged and its sync has not merged yet: no
     /// backup of its own newer than the staging, or than `since`.
     public func pendingNames(installationID: String, since: Date? = nil) -> [String] {
-        ownStaged().filter { !isMerged($0, installationID: installationID, since: since) }.map(\.name)
+        (readManifest() ?? []).filter { isOwn($0) && !isMerged($0, installationID: installationID, since: since) }.map(\.name)
     }
 
     /// Removes the snapshots this installation staged once its sync merged
-    /// them, then the folder if nothing else is in it. Returns whether none
-    /// of its snapshots is left to wait for.
+    /// them, then each of its folders that is left empty.
     @discardableResult
-    public func removeIfMerged(installationID: String, since: Date? = nil) -> Bool {
-        let fileManager = FileManager.default
+    public func removeIfMerged(installationID: String, since: Date? = nil) -> Progress {
+        guard let records = readManifest() else { return Progress(unreadable: true) }
+        var progress = Progress()
         var remaining: [Staged] = []
-        for record in ownStaged() {
-            if isMerged(record, installationID: installationID, since: since) {
-                try? fileManager.removeItem(at: file(named: record.name))
+        for record in records {
+            if !isOwn(record) {
+                progress.lost.append(record.name)
+            } else if isMerged(record, installationID: installationID, since: since), Self.removeFile(file(of: record)) {
+                progress.merged.append(record.name)
             } else {
+                progress.pending.append(record.name)
                 remaining.append(record)
             }
         }
         try? writeManifest(remaining)
-        if remaining.isEmpty {
-            removeFolderIfEmpty()
+        for folder in Set(records.map(\.folder)) where !remaining.contains(where: { $0.folder == folder }) {
+            Self.removeFolderIfEmpty(syncDirectory.appending(path: folder, directoryHint: .isDirectory))
         }
-        return remaining.isEmpty
+        return progress
     }
 
-    /// The manifest's snapshots still in place as written: a file, not a
-    /// link, with the digest staged. One that is gone or changed is no
-    /// longer this installation's to remove.
-    func ownStaged() -> [Staged] {
-        guard !Self.isLink(folder) else { return [] }
-        return readManifest().filter { record in
-            let staged = file(named: record.name)
-            return Self.isFile(staged) && (try? Self.digest(of: staged)) == record.digest
-        }
+    /// Whether the snapshot is in place as staged: a file, not a link, in
+    /// a folder of the staging's that is not a link, with the digest staged.
+    private func isOwn(_ record: Staged) -> Bool {
+        let staged = file(of: record)
+        return record.folder.hasPrefix(Self.folderPrefix) && !record.folder.contains("/")
+            && !Self.isLink(staged.deletingLastPathComponent()) && Self.isFile(staged)
+            && (try? Self.digest(of: staged)) == record.digest
     }
 
     private func isMerged(_ record: Staged, installationID: String, since: Date?) -> Bool {
@@ -131,34 +161,24 @@ public struct UserWordsStaging: Equatable, Sendable {
         return merged > max(record.stagedAt, since ?? record.stagedAt)
     }
 
-    private func file(named name: String) -> URL {
-        folder.appending(path: "\(name).userdb.txt", directoryHint: .notDirectory)
+    private func file(of record: Staged) -> URL {
+        syncDirectory.appending(path: record.folder, directoryHint: .isDirectory)
+            .appending(path: "\(record.name).userdb.txt", directoryHint: .notDirectory)
     }
 
-    /// Without recursing: only an empty folder goes, or one holding only
-    /// Finder's .DS_Store.
-    private func removeFolderIfEmpty() {
-        let path = folder.path(percentEncoded: false)
-        guard !Self.isLink(folder), let entries = try? FileManager.default.contentsOfDirectory(atPath: path) else { return }
-        if entries == [".DS_Store"] {
-            try? FileManager.default.removeItem(at: folder.appending(path: ".DS_Store"))
-        } else if !entries.isEmpty {
-            return
-        }
-        rmdir(path)
-    }
-
-    private func readManifest() -> [Staged] {
-        guard let manifest, let data = try? Data(contentsOf: manifest) else { return [] }
+    /// Nil when the manifest is there but cannot be read; none is empty.
+    private func readManifest() -> [Staged]? {
+        guard let manifest, Self.type(of: manifest) != nil else { return [] }
+        guard Self.isFile(manifest), let data = try? Data(contentsOf: manifest) else { return nil }
         // Dates keep their fractions of a second: a backup in the same
         // second as the staging but before it must not count.
-        return (try? JSONDecoder().decode([Staged].self, from: data)) ?? []
+        return try? JSONDecoder().decode([Staged].self, from: data)
     }
 
     private func writeManifest(_ records: [Staged]) throws {
         guard let manifest else { return }
         guard !records.isEmpty else {
-            if Self.exists(manifest) { try FileManager.default.removeItem(at: manifest) }
+            _ = Self.removeFile(manifest)
             return
         }
         let encoder = JSONEncoder()
@@ -173,15 +193,36 @@ public struct UserWordsStaging: Equatable, Sendable {
 
     /// The item itself, not what a link points to: without a trailing "/",
     /// which would make the system follow a link.
-    private static func type(of url: URL) -> FileAttributeType? {
+    private static func path(_ url: URL) -> String {
         var path = url.path(percentEncoded: false)
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
+        return path
     }
 
-    private static func exists(_ url: URL) -> Bool { type(of: url) != nil }
+    private static func type(of url: URL) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: path(url)))?[.type] as? FileAttributeType
+    }
+
     private static func isLink(_ url: URL) -> Bool { type(of: url) == .typeSymbolicLink }
     private static func isFile(_ url: URL) -> Bool { type(of: url) == .typeRegular }
+
+    /// Removes a file, never a folder or what a link points to.
+    private static func removeFile(_ url: URL) -> Bool {
+        isFile(url) && unlink(path(url)) == 0
+    }
+
+    /// Without recursing: only an empty folder goes, or one holding only
+    /// Finder's .DS_Store file.
+    private static func removeFolderIfEmpty(_ folder: URL) {
+        guard type(of: folder) == .typeDirectory,
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: path(folder)) else { return }
+        if entries == [".DS_Store"] {
+            guard removeFile(folder.appending(path: ".DS_Store", directoryHint: .notDirectory)) else { return }
+        } else if !entries.isEmpty {
+            return
+        }
+        rmdir(path(folder))
+    }
 
     private static func digest(of url: URL) throws -> String {
         SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()

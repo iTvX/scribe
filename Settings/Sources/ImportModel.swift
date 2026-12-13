@@ -80,10 +80,12 @@ final class ImportModel {
         guard !handledLaunch else { return }
         handledLaunch = true
         if let installationID = UserWordsStaging.installationID(in: destination) {
-            let staging = UserWordsStaging(userDirectory: destination)
-            if FileManager.default.fileExists(atPath: staging.folder.path(percentEncoded: false)),
-               staging.removeIfMerged(installationID: installationID) {
-                Log.importer.notice("Removed merged user words in \(staging.folder.path(percentEncoded: false), privacy: .public)")
+            let progress = UserWordsStaging(userDirectory: destination).removeIfMerged(installationID: installationID)
+            if !progress.merged.isEmpty {
+                Log.importer.notice("Removed merged user words: \(progress.merged.joined(separator: ", "), privacy: .public)")
+            }
+            if !progress.lost.isEmpty || progress.unreadable {
+                Log.importer.error("Staged user words gone or changed before a merge: \(progress.lost.joined(separator: ", "), privacy: .public); manifest unreadable \(progress.unreadable, privacy: .public)")
             }
         }
         if importsOnLaunch {
@@ -209,7 +211,7 @@ final class ImportModel {
 
         if !unmerged.isEmpty {
             // The imported sync_dir, or the sync folder of the imported directory.
-            let staging = UserWordsStaging(userDirectory: report.destination)
+            var staging = UserWordsStaging(userDirectory: report.destination)
             do {
                 try staging.stage(unmerged)
                 outcome.staged = unmerged.keys.sorted()
@@ -225,14 +227,22 @@ final class ImportModel {
     }
 
     /// Polls once a second until Scribe has backed up every staged
-    /// dictionary after `since`, then removes the staging folder.
+    /// dictionary after `since`, then removes the staged snapshots. One
+    /// gone or changed before then was not merged: never reported so.
     private func waitForSync(_ staging: UserWordsStaging, installationID: String, since: Date) async {
         let deadline = ContinuousClock.now + Self.syncTimeout
         while ContinuousClock.now < deadline {
             try? await Task.sleep(for: .seconds(1))
-            if staging.removeIfMerged(installationID: installationID, since: since) {
+            let progress = staging.removeIfMerged(installationID: installationID, since: since)
+            if !progress.lost.isEmpty || progress.unreadable {
+                userWords.syncState = .lost
+                Log.importer.error("Staged user words gone or changed before a merge: \(progress.lost.joined(separator: ", "), privacy: .public)")
+                emit("User words lost before Scribe's sync: \(progress.lost.joined(separator: ", "))")
+                return
+            }
+            if progress.isMerged {
                 userWords.syncState = .merged
-                Log.importer.notice("Scribe merged the staged user words; removed \(staging.folder.path(percentEncoded: false), privacy: .public)")
+                Log.importer.notice("Scribe merged the staged user words; removed them from \(staging.folder.path(percentEncoded: false), privacy: .public)")
                 emit("User words merged by Scribe's sync")
                 return
             }
@@ -285,6 +295,8 @@ struct UserWordsOutcome {
         case waiting
         /// Scribe merged them and the staging folder is gone.
         case merged
+        /// One was gone or changed in the sync folder before Scribe merged it.
+        case lost
     }
 
     /// Merged straight into the imported directory, sorted.

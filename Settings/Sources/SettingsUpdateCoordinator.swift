@@ -114,12 +114,15 @@ final class SettingsUpdateCoordinator {
                 if record.phase == .cancelled {
                     isQuitting = true
                     runtime.quit()
-                } else if record.phase == .committed || (record.phase == .ready && !runtime.isAlive(record.source)) {
-                    if record.phase == .ready { try store.transition(incoming, from: .ready, to: .committed) }
+                } else if record.phase == .committed {
                     self.incoming = nil
                     recovery = incoming
                     session.isFrozen = false
                     session.updateMessage = "已切换到新版设置，未保存的修改已保留。"
+                } else if record.phase == .ready && !runtime.isAlive(record.source) {
+                    // The old window went after the receipt: whether it gave
+                    // the handoff up or left newer edits decides.
+                    abandonIncoming(now: now)
                 } else if now >= deadline {
                     // The sender has not committed by the shared deadline.
                     abandonIncoming(now: now)
@@ -362,10 +365,15 @@ final class SettingsUpdateCoordinator {
     /// Ones untouched for `draftLifetime` are deleted instead.
     private func orphanedDraft(now: Date) throws -> SettingsHandoff? {
         let directory = defaults.directories.user.standardizedFileURL
-        let orphans = try store.records().filter {
+        var orphans = try store.records().filter {
             $0.draft.userDirectory == directory
                 && !runtime.isAlive($0.source) && !($0.receiver.map(runtime.isAlive) ?? false)
         }
+        // A handoff its sender gave up is no draft: the sender took the
+        // edits back, and kept, saved or dropped them itself.
+        let abandoned = orphans.filter { store.isAbandoned($0.token) }
+        for record in abandoned { try? store.discard(record) }
+        orphans.removeAll { record in abandoned.contains { $0.token == record.token } }
         let isStale = { (record: SettingsHandoff) in now.timeIntervalSince(record.createdAt) > Self.draftLifetime }
         for record in orphans where isStale(record) { try? store.discard(record) }
         return orphans.first { !isStale($0) }

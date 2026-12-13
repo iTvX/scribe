@@ -336,6 +336,75 @@ struct SettingsHandoffTests {
         #expect(throws: (any Error).self) { try f.store.read(token) }
     }
 
+    /// A handoff the sender gave up is not a draft: a later launch neither
+    /// restores the edits it carried nor keeps it.
+    @Test func anAbandonedHandoffIsNeverRestoredLater() async throws {
+        let f = try Fixture()
+        let old = f.models()
+        old.defaults.pageSize = 7
+        let runtime = FakeRuntime(pid: 100)
+        let source = f.coordinator(old, runtime)
+        source.start(scheduled: false)
+        source.tick(); source.tick()
+        await Task.yield()
+        let token = try #require(runtime.launched.first)
+        let newRuntime = FakeRuntime(pid: 200, build: "2")
+        newRuntime.living.append(runtime.process)
+        let receiver = f.coordinator(f.models(), newRuntime)
+        receiver.start(token: token, scheduled: false)
+
+        let record = f.root.appending(path: "handoff/\(token.uuidString).json")
+        let aside = f.root.appending(path: "aside.json")
+        try FileManager.default.moveItem(at: record, to: aside)
+        source.tick(now: .now.addingTimeInterval(31))
+        try FileManager.default.moveItem(at: aside, to: record)
+        receiver.tick()
+        #expect(newRuntime.quitCount == 1)
+        old.defaults.revert(.schemas)
+        #expect(source.prepareToQuit())
+
+        let later = f.models()
+        let next = f.coordinator(later, FakeRuntime(pid: 300, build: "2"))
+        #expect(!next.start(scheduled: false))
+        #expect(!later.defaults.hasEdits(.schemas))
+        #expect(later.defaults.pageSize != 7)
+        #expect(throws: (any Error).self) { try f.store.read(token) }
+    }
+
+    /// The old window could not mark the handoff given up, then left newer
+    /// edits and went: the new window takes those, not the copy it holds.
+    @Test func aReceiverPrefersNewerEditsWithoutTheMark() async throws {
+        let f = try Fixture()
+        let old = f.models()
+        old.defaults.pageSize = 7
+        let runtime = FakeRuntime(pid: 100)
+        let source = f.coordinator(old, runtime)
+        source.start(scheduled: false)
+        source.tick(); source.tick()
+        await Task.yield()
+        let token = try #require(runtime.launched.first)
+        let new = f.models()
+        let newRuntime = FakeRuntime(pid: 200, build: "2")
+        newRuntime.living.append(runtime.process)
+        let receiver = f.coordinator(new, newRuntime)
+        receiver.start(token: token, scheduled: false)
+
+        let record = f.root.appending(path: "handoff/\(token.uuidString).json")
+        let aside = f.root.appending(path: "aside.json")
+        try FileManager.default.moveItem(at: record, to: aside)
+        source.tick(now: .now.addingTimeInterval(31))
+        try FileManager.default.removeItem(at: f.root.appending(path: "handoff/abandoned-\(token.uuidString).json"))
+        old.defaults.pageSize = 9
+        #expect(source.prepareToQuit())
+        newRuntime.living.removeAll { $0 == runtime.process }
+        try FileManager.default.moveItem(at: aside, to: record)
+
+        receiver.tick()
+        #expect(newRuntime.quitCount == 0)
+        #expect(!new.session.isFrozen)
+        #expect(new.defaults.pageSize == 9)
+    }
+
     /// A sender that never decides, such as an older build that cannot read
     /// the record, does not keep the new window frozen past the deadline.
     @Test func aReceiverPastTheDeadlineQuitsWhileTheSenderLives() async throws {

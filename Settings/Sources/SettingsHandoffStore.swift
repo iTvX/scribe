@@ -98,7 +98,10 @@ struct SettingsHandoffStore {
     }
 
     func remove(_ token: UUID) throws {
-        try locked { try FileManager.default.removeItem(at: root.appending(path: token.uuidString + ".json")) }
+        try locked {
+            try FileManager.default.removeItem(at: root.appending(path: token.uuidString + ".json"))
+            unlink(root.appending(path: "abandoned-\(token.uuidString).json").path)
+        }
     }
 
     /// Removes a record only if nobody has claimed or changed it since it was read.
@@ -106,6 +109,7 @@ struct SettingsHandoffStore {
         try locked {
             guard try record(expected.token) == expected else { return }
             try FileManager.default.removeItem(at: root.appending(path: expected.token.uuidString + ".json"))
+            unlink(root.appending(path: "abandoned-\(expected.token.uuidString).json").path)
         }
     }
 

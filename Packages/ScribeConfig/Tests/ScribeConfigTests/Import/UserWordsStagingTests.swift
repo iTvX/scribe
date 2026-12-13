@@ -4,34 +4,44 @@ import Testing
 
 struct UserWordsStagingTests {
     let root: URL
-    let staging: UserWordsStaging
 
     init() throws {
         root = try Self.makeRoot()
-        staging = UserWordsStaging(syncDirectory: root.appending(path: "sync", directoryHint: .isDirectory),
-                                   manifest: root.appending(path: "Scribe/\(UserWordsStaging.manifestName)"))
         try FileManager.default.createDirectory(at: root.appending(path: "Scribe"), withIntermediateDirectories: true)
     }
 
-    private var own: URL { staging.syncDirectory.appending(path: "scribe-id", directoryHint: .isDirectory) }
+    /// A staging of the shared sync directory, listing its snapshots in the
+    /// manifest of `installation`.
+    private func staging(_ installation: String = "Scribe") -> UserWordsStaging {
+        UserWordsStaging(syncDirectory: root.appending(path: "sync", directoryHint: .isDirectory),
+                         manifest: root.appending(path: "\(installation)/\(UserWordsStaging.manifestName)"))
+    }
 
-    @Test func stagesSnapshotsForTheNextSync() throws {
+    private func backup(_ name: String, of installation: String = "scribe-id") -> URL {
+        root.appending(path: "sync/\(installation)/\(name).userdb.txt")
+    }
+
+    @Test func stagesSnapshotsInAFolderOfItsOwn() throws {
         let first = try Self.write("# first\n", to: root.appending(path: "work/a.userdb.txt"))
         let second = try Self.write("# second\n", to: root.appending(path: "work/other.txt"))
+        var staging = staging()
 
         let folder = try staging.stage(["rime_ice": first, "wubi86": second])
 
-        #expect(folder.path(percentEncoded: false) == staging.syncDirectory.appending(path: "squirrel-import/").path(percentEncoded: false))
+        #expect(folder.deletingLastPathComponent().standardizedFileURL == staging.syncDirectory.standardizedFileURL)
+        #expect(folder.lastPathComponent.hasPrefix(UserWordsStaging.folderPrefix))
+        #expect(staging.folder == folder)
         #expect(try names(in: folder) == ["rime_ice.userdb.txt", "wubi86.userdb.txt"])
         #expect(FileManager.default.contents(atPath: folder.appending(path: "wubi86.userdb.txt").path(percentEncoded: false))
                 == Data("# second\n".utf8))
-        #expect(staging.ownStaged().map(\.name) == ["rime_ice", "wubi86"])
+        #expect(staging.pendingNames(installationID: "scribe-id") == ["rime_ice", "wubi86"])
 
-        // Staging again replaces what is there.
-        _ = try staging.stage(["rime_ice": second])
+        // Staging again uses another folder and replaces nothing.
+        let again = try staging.stage(["rime_ice": second])
+        #expect(again != folder)
         #expect(FileManager.default.contents(atPath: folder.appending(path: "rime_ice.userdb.txt").path(percentEncoded: false))
-                == Data("# second\n".utf8))
-        #expect(staging.ownStaged().map(\.name) == ["rime_ice", "wubi86"])
+                == Data("# first\n".utf8))
+        #expect(staging.pendingNames(installationID: "scribe-id") == ["rime_ice", "wubi86", "rime_ice"])
     }
 
     @Test func findsTheSyncDirectoryOfAUserDirectory() throws {
@@ -49,45 +59,64 @@ struct UserWordsStagingTests {
 
     @Test func waitsUntilItsOwnSyncRunsAfterTheStaging() throws {
         let stagedAt = Date(timeIntervalSinceNow: -60)
-        let snapshot = try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))
-        let other = try Self.write("# b\n", to: root.appending(path: "work/b.userdb.txt"))
-        try staging.stage(["a": snapshot, "b": other], now: stagedAt)
+        var staging = staging()
+        let folder = try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt")),
+                                        "b": try Self.write("# b\n", to: root.appending(path: "work/b.userdb.txt"))], now: stagedAt)
         let posted = stagedAt.addingTimeInterval(10)
 
         // No backups of its own yet.
-        #expect(staging.pendingNames(installationID: "scribe-id", since: posted) == ["a", "b"])
-        #expect(!staging.removeIfMerged(installationID: "scribe-id", since: posted))
+        #expect(staging.removeIfMerged(installationID: "scribe-id", since: posted) == .init(pending: ["a", "b"]))
 
         // A backup from before Sync was posted does not count, nor does
         // another installation's.
-        try Self.write("# a\n", to: own.appending(path: "a.userdb.txt"), modified: posted.addingTimeInterval(-5))
-        try Self.write("# b\n", to: own.appending(path: "b.userdb.txt"), modified: posted.addingTimeInterval(5))
-        #expect(staging.pendingNames(installationID: "scribe-id", since: posted) == ["a"])
+        try Self.write("# a\n", to: backup("a"), modified: posted.addingTimeInterval(-5))
+        try Self.write("# b\n", to: backup("b"), modified: posted.addingTimeInterval(5))
         #expect(staging.pendingNames(installationID: "other-id", since: posted) == ["a", "b"])
-        #expect(!staging.removeIfMerged(installationID: "scribe-id", since: posted))
-        #expect(itemExists(staging.folder.appending(path: "a.userdb.txt")))
-        #expect(!itemExists(staging.folder.appending(path: "b.userdb.txt")))
+        #expect(staging.removeIfMerged(installationID: "scribe-id", since: posted) == .init(merged: ["b"], pending: ["a"]))
+        #expect(itemExists(folder.appending(path: "a.userdb.txt")))
+        #expect(!itemExists(folder.appending(path: "b.userdb.txt")))
 
-        try Self.write("# a\n", to: own.appending(path: "a.userdb.txt"), modified: posted.addingTimeInterval(6))
-        #expect(staging.removeIfMerged(installationID: "scribe-id", since: posted))
-        #expect(!itemExists(staging.folder))
+        try Self.write("# a\n", to: backup("a"), modified: posted.addingTimeInterval(6))
+        let progress = staging.removeIfMerged(installationID: "scribe-id", since: posted)
+        #expect(progress == .init(merged: ["a"]))
+        #expect(progress.isMerged)
+        #expect(!itemExists(folder))
         #expect(!itemExists(try #require(staging.manifest)))
-        #expect(itemExists(own.appending(path: "a.userdb.txt")))
+        #expect(itemExists(backup("a")))
         // Nothing staged is nothing to wait for.
-        #expect(staging.removeIfMerged(installationID: "scribe-id", since: posted))
+        #expect(staging.removeIfMerged(installationID: "scribe-id", since: posted).isMerged)
     }
 
     @Test func leftoverStagingGoesOnceItsSyncRunsAfterIt() throws {
         let stagedAt = Date(timeIntervalSinceNow: -3600)
-        try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))], now: stagedAt)
-        let backup = own.appending(path: "a.userdb.txt")
+        var staging = staging()
+        let folder = try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))], now: stagedAt)
 
-        try Self.write("# a\n", to: backup, modified: stagedAt.addingTimeInterval(-0.5))
-        #expect(!staging.removeIfMerged(installationID: "scribe-id"))
+        try Self.write("# a\n", to: backup("a"), modified: stagedAt.addingTimeInterval(-0.5))
+        #expect(!staging.removeIfMerged(installationID: "scribe-id").isMerged)
 
-        try Self.write("# a\n", to: backup, modified: stagedAt.addingTimeInterval(1))
-        #expect(staging.removeIfMerged(installationID: "scribe-id"))
-        #expect(!itemExists(staging.folder))
+        try Self.write("# a\n", to: backup("a"), modified: stagedAt.addingTimeInterval(1))
+        #expect(staging.removeIfMerged(installationID: "scribe-id").isMerged)
+        #expect(!itemExists(folder))
+    }
+
+    /// Two machines sharing a sync directory stage the same dictionary:
+    /// neither replaces the other's snapshot, and each waits for its own.
+    @Test func twoInstallationsNeverReplaceEachOther() throws {
+        try FileManager.default.createDirectory(at: root.appending(path: "Other"), withIntermediateDirectories: true)
+        var mine = staging()
+        var theirs = staging("Other")
+        let stagedAt = Date(timeIntervalSinceNow: -60)
+        let myFolder = try mine.stage(["pinyin": try Self.write("# 呢\n", to: root.appending(path: "work/mine.txt"))], now: stagedAt)
+        let theirFolder = try theirs.stage(["pinyin": try Self.write("# 泥\n", to: root.appending(path: "work/theirs.txt"))], now: stagedAt)
+
+        #expect(myFolder != theirFolder)
+        #expect(FileManager.default.contents(atPath: myFolder.appending(path: "pinyin.userdb.txt").path(percentEncoded: false))
+                == Data("# 呢\n".utf8))
+        try Self.write("# merged\n", to: backup("pinyin", of: "other-id"), modified: stagedAt.addingTimeInterval(5))
+        #expect(theirs.removeIfMerged(installationID: "other-id").isMerged)
+        #expect(mine.removeIfMerged(installationID: "scribe-id") == .init(pending: ["pinyin"]))
+        #expect(itemExists(myFolder.appending(path: "pinyin.userdb.txt")))
     }
 
     /// Snapshots that arrive from another machine keep old times; a backup
@@ -95,63 +124,81 @@ struct UserWordsStagingTests {
     /// installation staged and listed may go.
     @Test func neverRemovesWhatItDidNotStage() throws {
         let old = Date(timeIntervalSinceNow: -3600)
-        let arrived = try Self.write("# from elsewhere\n", to: staging.folder.appending(path: "a.userdb.txt"), modified: old)
-        let unrelated = try Self.write("other\n", to: staging.folder.appending(path: "other.txt"))
-        try Self.write("# a\n", to: own.appending(path: "a.userdb.txt"))
-        #expect(staging.pendingNames(installationID: "scribe-id").isEmpty)
-        #expect(staging.removeIfMerged(installationID: "scribe-id"))
+        let arrived = try Self.write("# from elsewhere\n", to: root.appending(path: "sync/squirrel-import/a.userdb.txt"), modified: old)
+        try Self.write("# a\n", to: backup("a"))
+        #expect(staging().removeIfMerged(installationID: "scribe-id").isMerged)
         #expect(itemExists(arrived))
-        #expect(itemExists(unrelated))
+    }
 
-        // Staged, then changed by someone else: no longer its to remove.
+    /// One staged and then changed or removed by someone else is no longer
+    /// this installation's: neither removed nor reported merged.
+    @Test func aChangedOrMissingSnapshotIsLostNotMerged() throws {
         let stagedAt = Date(timeIntervalSinceNow: -60)
-        try staging.stage(["b": try Self.write("# b\n", to: root.appending(path: "work/b.userdb.txt"))], now: stagedAt)
-        let changed = try Self.write("# changed\n", to: staging.folder.appending(path: "b.userdb.txt"), modified: stagedAt)
-        try Self.write("# b\n", to: own.appending(path: "b.userdb.txt"))
-        #expect(staging.removeIfMerged(installationID: "scribe-id"))
+        var staging = staging()
+        let folder = try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt")),
+                                        "b": try Self.write("# b\n", to: root.appending(path: "work/b.userdb.txt"))], now: stagedAt)
+        let changed = try Self.write("# changed\n", to: folder.appending(path: "a.userdb.txt"))
+        try FileManager.default.removeItem(at: folder.appending(path: "b.userdb.txt"))
+        let progress = staging.removeIfMerged(installationID: "scribe-id")
+        #expect(progress == .init(lost: ["a", "b"]))
+        #expect(!progress.isMerged)
         #expect(itemExists(changed))
-        #expect(itemExists(staging.folder))
+        #expect(!itemExists(try #require(staging.manifest)))
     }
 
-    @Test func neverWorksThroughALink() throws {
-        let elsewhere = root.appending(path: "elsewhere", directoryHint: .isDirectory)
-        let outside = try Self.write("# outside\n", to: elsewhere.appending(path: "a.userdb.txt"))
-        try FileManager.default.createDirectory(at: staging.syncDirectory, withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(at: staging.folder, withDestinationURL: elsewhere)
-
-        #expect(throws: UserWordsStaging.Failure.notScribes(staging.folder)) {
-            try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))])
-        }
-        try Self.write("# a\n", to: own.appending(path: "a.userdb.txt"))
-        #expect(staging.removeIfMerged(installationID: "scribe-id"))
-        #expect(itemExists(outside))
-        let link = staging.syncDirectory.appending(path: UserWordsStaging.folderName, directoryHint: .notDirectory)
-        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path(percentEncoded: false))) != nil)
+    /// The import source is read only: a snapshot that is a link is staged
+    /// as the file it points to, which keeps its time.
+    @Test func stagesWhatALinkPointsTo() throws {
+        let target = try Self.write("# a\n", to: root.appending(path: "source/a.userdb.txt"), modified: Date(timeIntervalSince1970: 1_700_000_000))
+        let link = root.appending(path: "source/link.userdb.txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        var staging = staging()
+        let folder = try staging.stage(["a": link])
+        let staged = folder.appending(path: "a.userdb.txt").path(percentEncoded: false)
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: staged)) == nil)
+        #expect(FileManager.default.contents(atPath: staged) == Data("# a\n".utf8))
+        let attributes = try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))
+        #expect((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 == 1_700_000_000)
+        #expect(staging.pendingNames(installationID: "scribe-id") == ["a"])
     }
 
-    @Test func refusesANameTakenByAFolder() throws {
-        let taken = staging.folder.appending(path: "a.userdb.txt", directoryHint: .isDirectory)
-        let inside = try Self.write("keep\n", to: taken.appending(path: "keep.txt"))
-        #expect(throws: UserWordsStaging.Failure.notScribes(staging.folder.appending(path: "a.userdb.txt"))) {
+    @Test func refusesASnapshotThatIsNotAFile() throws {
+        let folder = try Self.write("x\n", to: root.appending(path: "source/a.userdb.txt/keep.txt")).deletingLastPathComponent()
+        var staging = staging()
+        #expect(throws: UserWordsStaging.Failure.notAFile(folder)) {
+            try staging.stage(["a": folder])
+        }
+        // The new folder it made is gone again.
+        #expect(try names(in: staging.syncDirectory).isEmpty)
+    }
+
+    /// Folders named like the files it removes are never removed.
+    @Test func neverRemovesAFolderNamedLikeItsFiles() throws {
+        let stagedAt = Date(timeIntervalSinceNow: -60)
+        var staging = staging()
+        let folder = try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))], now: stagedAt)
+        let finder = try Self.write("keep\n", to: folder.appending(path: ".DS_Store/keep.txt"))
+        try Self.write("# a\n", to: backup("a"))
+        #expect(staging.removeIfMerged(installationID: "scribe-id").isMerged)
+        #expect(itemExists(finder))
+
+        let manifest = try #require(staging.manifest)
+        let inside = try Self.write("keep\n", to: manifest.appending(path: "keep.txt"))
+        #expect(throws: UserWordsStaging.Failure.unreadableManifest(manifest)) {
             try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))])
         }
+        #expect(staging.removeIfMerged(installationID: "scribe-id") == .init(unreadable: true))
         #expect(itemExists(inside))
     }
 
-    @Test func leavesTheFolderWhenSomethingElseIsInIt() throws {
+    @Test func removesAFolderHoldingOnlyFindersFile() throws {
         let stagedAt = Date(timeIntervalSinceNow: -60)
-        try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))], now: stagedAt)
-        let other = try Self.write("other\n", to: staging.folder.appending(path: "other.txt"))
-        try Self.write("# a\n", to: own.appending(path: "a.userdb.txt"))
-        #expect(staging.removeIfMerged(installationID: "scribe-id"))
-        #expect(!itemExists(staging.folder.appending(path: "a.userdb.txt")))
-        #expect(itemExists(other))
-
-        try FileManager.default.removeItem(at: other)
-        try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))], now: stagedAt)
-        try Self.write("", to: staging.folder.appending(path: ".DS_Store"))
-        #expect(staging.removeIfMerged(installationID: "scribe-id"))
-        #expect(!itemExists(staging.folder))
+        var staging = staging()
+        let folder = try staging.stage(["a": try Self.write("# a\n", to: root.appending(path: "work/a.userdb.txt"))], now: stagedAt)
+        try Self.write("", to: folder.appending(path: ".DS_Store"))
+        try Self.write("# a\n", to: backup("a"))
+        #expect(staging.removeIfMerged(installationID: "scribe-id").isMerged)
+        #expect(!itemExists(folder))
     }
 
     private static func makeRoot() throws -> URL {

@@ -122,6 +122,8 @@ public struct UserWordsMigrator {
     }
 
     static let snapshotExtension = ".userdb.txt"
+    /// The installation ID the export runs under, in a work directory of its own.
+    static let exportInstallationID = "squirrel-import"
 
     /// An installation.yaml that sends snapshots to `<work>/sync/squirrel-import`,
     /// and an empty shared data directory.
@@ -130,7 +132,7 @@ public struct UserWordsMigrator {
         try fileManager.createDirectory(at: workDirectory.appending(path: "shared", directoryHint: .isDirectory),
                                         withIntermediateDirectories: true)
         let sync = workDirectory.appending(path: "sync", directoryHint: .isDirectory)
-        try InstallationFile.contents(installationID: UserWordsStaging.folderName, syncDirectory: sync.path(percentEncoded: false))
+        try InstallationFile.contents(installationID: Self.exportInstallationID, syncDirectory: sync.path(percentEncoded: false))
             .write(to: workDirectory.appending(path: "user/installation.yaml"), atomically: true, encoding: .utf8)
     }
 
