@@ -84,6 +84,19 @@ struct SettingsHandoffStore {
         }
     }
 
+    /// Records that the sending window gave a handoff up and took its edits
+    /// back, apart from the record, which may be what could not be read.
+    func markAbandoned(_ token: UUID) throws {
+        struct Abandonment: Codable { var format = 1; var token: UUID }
+        try locked { try write(Abandonment(token: token), name: "abandoned-\(token.uuidString).json") }
+    }
+
+    func isAbandoned(_ token: UUID) -> Bool {
+        struct Abandonment: Codable { var format: Int; var token: UUID }
+        let marker = try? locked { try? decode(Abandonment.self, name: "abandoned-\(token.uuidString).json") }
+        return (marker ?? nil).map { $0.format == 1 && $0.token == token } ?? false
+    }
+
     func remove(_ token: UUID) throws {
         try locked { try FileManager.default.removeItem(at: root.appending(path: token.uuidString + ".json")) }
     }

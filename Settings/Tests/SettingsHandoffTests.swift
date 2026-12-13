@@ -96,6 +96,64 @@ struct SettingsHandoffTests {
         #expect(edited.hotkeys == ["F5"])
     }
 
+    /// A page's base outlives a quit and an update as part of the draft, so
+    /// a restored page still refuses to save over keys changed on disk.
+    @Test func editBasesSurviveAQuitAndAnUpdate() throws {
+        let f = try Fixture()
+        let file = f.user.appending(path: "default.custom.yaml")
+        let external = "patch:\n  switcher/hotkeys: [F5]\n"
+        func contents() throws -> String { try String(contentsOf: file, encoding: .utf8) }
+
+        // The conflict found before quitting.
+        let old = f.models()
+        old.defaults.pageSize = 9
+        #expect(old.defaults.addHotkey("F6") == nil)
+        try external.write(to: file, atomically: true, encoding: .utf8)
+        old.defaults.save(.schemas)
+        old.defaults.revert(.schemas)
+        let new = f.models()
+        try new.restore(old.draft)
+        new.defaults.save(.shortcuts)
+        #expect(new.defaults.statuses[.shortcuts]?.isError == true)
+        #expect(try contents() == external)
+
+        // The file changed while no window was open.
+        try FileManager.default.removeItem(at: file)
+        let before = f.models()
+        before.defaults.pageSize = 9
+        #expect(before.defaults.addHotkey("F6") == nil)
+        let draft = before.draft
+        try external.write(to: file, atomically: true, encoding: .utf8)
+        let after = f.models()
+        try after.restore(draft)
+        after.defaults.save(.schemas)
+        #expect(after.defaults.statuses[.schemas]?.isError == true)
+        after.defaults.revert(.schemas)
+        #expect(after.defaults.hasEdits(.shortcuts))
+        after.defaults.save(.shortcuts)
+        #expect(after.defaults.statuses[.shortcuts]?.isError == true)
+        #expect(try contents() == external)
+
+        // A draft from before 0.2.8 has no bases: after the file changed, a
+        // page saves only once its edits are given up.
+        var legacy = draft
+        legacy.defaults?.schemasBase = nil
+        legacy.defaults?.shortcutsBase = nil
+        legacy.defaults?.hasBases = nil
+        let restored = f.models()
+        try restored.restore(legacy)
+        restored.defaults.revert(.schemas)
+        restored.defaults.save(.shortcuts)
+        #expect(restored.defaults.statuses[.shortcuts]?.isError == true)
+        #expect(try contents() == external)
+        restored.defaults.revert(.shortcuts)
+        #expect(restored.defaults.hotkeys == ["F5"])
+        #expect(restored.defaults.addHotkey("F6") == nil)
+        restored.defaults.save(.shortcuts)
+        #expect(restored.defaults.statuses[.shortcuts]?.isError == false)
+        #expect(try contents().contains("F6"))
+    }
+
     /// Importing replaces the configuration the pages' edits apply to, so
     /// with unsaved edits it asks first, even into an empty directory.
     @Test func importWithUnsavedEditsAsksFirst() throws {
@@ -240,6 +298,63 @@ struct SettingsHandoffTests {
         receiver.tick(now: .now.addingTimeInterval(200))
         #expect(newRuntime.quitCount == 1)
         #expect(source.prepareToQuit())
+    }
+
+    /// The old window gave the handoff up, took its edits back, changed them
+    /// and quit: the new window must not bring back the copy it was handed,
+    /// even once the record reads again, but the draft the old one left.
+    @Test func aReceiverNeverRevivesEditsTheSenderTookBack() async throws {
+        let f = try Fixture()
+        let old = f.models()
+        old.defaults.pageSize = 7
+        let runtime = FakeRuntime(pid: 100)
+        let source = f.coordinator(old, runtime)
+        source.start(scheduled: false)
+        source.tick(); source.tick()
+        await Task.yield()
+        let token = try #require(runtime.launched.first)
+        let new = f.models()
+        let newRuntime = FakeRuntime(pid: 200, build: "2")
+        newRuntime.living.append(runtime.process)
+        let receiver = f.coordinator(new, newRuntime)
+        receiver.start(token: token, scheduled: false)
+
+        let record = f.root.appending(path: "handoff/\(token.uuidString).json")
+        let aside = f.root.appending(path: "aside.json")
+        try FileManager.default.moveItem(at: record, to: aside)
+        source.tick(now: .now.addingTimeInterval(31))
+        #expect(!old.session.isFrozen)
+        old.defaults.pageSize = 9
+        #expect(source.prepareToQuit())
+        newRuntime.living.removeAll { $0 == runtime.process }
+        try FileManager.default.moveItem(at: aside, to: record)
+
+        receiver.tick(now: .now.addingTimeInterval(41))
+        #expect(newRuntime.quitCount == 0)
+        #expect(!new.session.isFrozen)
+        #expect(new.defaults.pageSize == 9)
+        #expect(throws: (any Error).self) { try f.store.read(token) }
+    }
+
+    /// A sender that never decides, such as an older build that cannot read
+    /// the record, does not keep the new window frozen past the deadline.
+    @Test func aReceiverPastTheDeadlineQuitsWhileTheSenderLives() async throws {
+        let f = try Fixture()
+        let old = f.models()
+        let runtime = FakeRuntime(pid: 100)
+        let source = f.coordinator(old, runtime)
+        source.start(scheduled: false)
+        source.tick(); source.tick()
+        await Task.yield()
+        let token = try #require(runtime.launched.first)
+        let newRuntime = FakeRuntime(pid: 200, build: "2")
+        newRuntime.living.append(runtime.process)
+        let receiver = f.coordinator(f.models(), newRuntime)
+        receiver.start(token: token, scheduled: false)
+        receiver.tick(now: .now.addingTimeInterval(20))
+        #expect(newRuntime.quitCount == 0)
+        receiver.tick(now: .now.addingTimeInterval(40))
+        #expect(newRuntime.quitCount == 1)
     }
 
     /// If the old window is gone, the new one keeps the edits it restored.
@@ -436,6 +551,7 @@ struct SettingsHandoffTests {
         source.start(scheduled: false)
         old.importer.startImport()
         #expect(old.importer.isWorking)
+        #expect(old.importer.isReplacingConfiguration)
         source.tick(); source.tick()
         #expect(runtime.launched.isEmpty)
         for _ in 0..<500 {
@@ -443,6 +559,7 @@ struct SettingsHandoffTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(!old.importer.isWorking)
+        #expect(!old.importer.isReplacingConfiguration)
         #expect(old.importer.handoffBlocked) // The finished report is still visible.
         source.tick()
         #expect(runtime.launched.isEmpty)

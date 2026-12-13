@@ -230,14 +230,16 @@ public struct CustomPatchWriter {
     /// librime deploys a file again only when its modification time, in
     /// whole seconds, differs from the one it recorded, so a save within the
     /// same second as the file it replaces would never take effect. Moves the
-    /// new file's time on to the next second in that case.
+    /// new file's time on to the second after the replaced one's whenever it
+    /// is not later, so quick saves never come back to a second a deploy may
+    /// have recorded: T, T+1, then T+2 rather than T again.
     nonisolated static func moveModificationPastSecond(of displaced: URL, file: URL) {
         let fileManager = FileManager.default
         func seconds(_ url: URL) -> TimeInterval? {
             ((try? fileManager.attributesOfItem(atPath: url.path(percentEncoded: false)))?[.modificationDate] as? Date)?
                 .timeIntervalSince1970.rounded(.down)
         }
-        guard let before = seconds(displaced), let after = seconds(file), after == before else { return }
+        guard let before = seconds(displaced), let after = seconds(file), after <= before else { return }
         try? fileManager.setAttributes([.modificationDate: Date(timeIntervalSince1970: before + 1)],
                                        ofItemAtPath: file.path(percentEncoded: false))
     }

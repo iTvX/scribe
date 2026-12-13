@@ -36,10 +36,20 @@ final class DefaultsModel {
     private(set) var activeSchema: String?
     private(set) var overrides: [SchemaOverride] = []
     private(set) var statuses: [Page: Status] = [:]
-    /// What the file held for a page's keys when its kept edits began: a
-    /// page keeps its edits through a reload for the other page, and must
-    /// not then save over values another program wrote meanwhile.
-    private var editBases: [Page: RimeDefaults] = [:]
+    /// What the file held for a page's keys when its edits began, where
+    /// that differs from what is loaded now: a page keeps its edits through
+    /// a reload for the other page, a quit or an update, and must not then
+    /// save over values another program wrote meanwhile.
+    private var editBases: [Page: PageValues] = [:]
+    /// Pages whose edits began on values no longer known, restored from an
+    /// older draft after the file changed: they save only after 撤销修改.
+    private var unknownBases: Set<Page> = []
+
+    /// The values of one page's keys.
+    enum PageValues: Equatable {
+        case schemas(DefaultsDraft.Schemas)
+        case shortcuts(DefaultsDraft.Shortcuts)
+    }
 
     var schemaItems: [SchemaItem] = []
     var pageSize = DefaultsModel.defaultPageSize
@@ -68,8 +78,10 @@ final class DefaultsModel {
     func load(keeping page: Page? = nil) {
         let kept = (schemaItems, pageSize, hotkeys, switchKey)
         let keptPage = page.flatMap { hasEdits($0) ? $0 : nil }
-        let keptBase = keptPage.flatMap { editBases[$0] ?? loaded }
+        let keptBase = keptPage.flatMap(base)
+        let keptUnknown = keptPage.map(unknownBases.contains) ?? false
         editBases = [:]
+        unknownBases = []
         statuses = statuses.filter { $0.key == page }
         guard let shared = directories.shared else {
             loaded = nil
@@ -102,8 +114,9 @@ final class DefaultsModel {
         case nil:
             break
         }
-        if let keptPage, let keptBase {
+        if let keptPage {
             editBases[keptPage] = keptBase
+            if keptUnknown { unknownBases.insert(keptPage) }
         }
         overrides = SchemaCatalog.overrides(for: schemaItems.map(\.schemaID), userDirectory: directories.user)
         emit(loadSummary)
@@ -178,13 +191,18 @@ final class DefaultsModel {
 
     // MARK: - Saving
 
-    private static func sameValues(of page: Page, _ lhs: RimeDefaults, _ rhs: RimeDefaults) -> Bool {
+    static func values(of page: Page, in defaults: RimeDefaults) -> PageValues {
         switch page {
         case .schemas:
-            lhs.schemaList == rhs.schemaList && lhs.pageSize == rhs.pageSize
+            .schemas(.init(nodes: defaults.schemaList.listItems, pageSize: defaults.pageSize ?? defaultPageSize))
         case .shortcuts:
-            lhs.switcherHotkeys == rhs.switcherHotkeys && lhs.switchKey == rhs.switchKey
+            .shortcuts(.init(hotkeys: defaults.switcherHotkeys, switchKey: defaults.switchKey))
         }
+    }
+
+    /// What a page's edits began on: its kept base, or what is loaded now.
+    private func base(of page: Page) -> PageValues? {
+        editBases[page] ?? loaded.map { Self.values(of: page, in: $0) }
     }
 
     func revert(_ page: Page) {
@@ -193,7 +211,7 @@ final class DefaultsModel {
 
     func save(_ page: Page) {
         guard let loaded, let shared = directories.shared, readOnlyReason == nil else { return }
-        if let base = editBases[page], !Self.sameValues(of: page, base, loaded) {
+        if unknownBases.contains(page) || editBases[page].map({ $0 != Self.values(of: page, in: loaded) }) == true {
             // Another program changed this page's keys after its edits began.
             emit("Settings save refused: \(page) changed on disk since its edits began")
             statuses[page] = Status(message: Self.message(for: .changedOnDisk), isError: true,
@@ -239,17 +257,42 @@ final class DefaultsModel {
     /// Capture only dirty pages; the other page is reloaded from disk by the receiver.
     func draft() -> DefaultsDraft? {
         guard let loaded, hasEdits(.schemas) || hasEdits(.shortcuts) else { return nil }
+        func knownBase(_ page: Page) -> PageValues? {
+            hasEdits(page) && !unknownBases.contains(page) ? base(of: page) : nil
+        }
+        var schemasBase: DefaultsDraft.Schemas?
+        var shortcutsBase: DefaultsDraft.Shortcuts?
+        if case .schemas(let values) = knownBase(.schemas) { schemasBase = values }
+        if case .shortcuts(let values) = knownBase(.shortcuts) { shortcutsBase = values }
         return DefaultsDraft(
             original: loaded.customText,
             schemas: hasEdits(.schemas) ? .init(nodes: schemaItems.map(\.node), pageSize: pageSize) : nil,
-            shortcuts: hasEdits(.shortcuts) ? .init(hotkeys: hotkeys, switchKey: switchKey) : nil)
+            shortcuts: hasEdits(.shortcuts) ? .init(hotkeys: hotkeys, switchKey: switchKey) : nil,
+            schemasBase: schemasBase, shortcutsBase: shortcutsBase, hasBases: true)
     }
 
     func restore(_ draft: DefaultsDraft) throws {
-        guard loaded != nil else { throw SettingsHandoffError.cannotRestore }
+        guard let current = loaded else { throw SettingsHandoffError.cannotRestore }
         // Keep the pre-update conflict baseline. Reloading it here would silently
         // authorize overwriting edits made by another program during installation.
         loaded?.customText = draft.original
+        // And each page's, which outlives a 撤销修改 on the other page. A
+        // draft without bases, from before 0.2.8, has them only if the file
+        // is unchanged since.
+        editBases = [:]
+        unknownBases = []
+        let unchanged = current.customText == draft.original
+        let restored: [(Page, PageValues?, Bool)] = [
+            (.schemas, draft.schemasBase.map(PageValues.schemas), draft.schemas != nil),
+            (.shortcuts, draft.shortcutsBase.map(PageValues.shortcuts), draft.shortcuts != nil),
+        ]
+        for (page, base, edited) in restored where edited {
+            if let base {
+                editBases[page] = base
+            } else if draft.hasBases == true || !unchanged {
+                unknownBases.insert(page)
+            }
+        }
         if let schemas = draft.schemas {
             schemaItems = schemas.nodes.map { SchemaItem(node: $0) }
             pageSize = schemas.pageSize

@@ -22,6 +22,10 @@ final class ImportModel {
     }
 
     private(set) var isWorking = false
+    /// From the start of an import until the pages show what it imported:
+    /// the other pages stay closed meanwhile, since edits made there would
+    /// be dropped. Waiting for the sync afterwards does not count.
+    private(set) var isReplacingConfiguration = false
 
     var source: URL
     var destination: URL
@@ -101,6 +105,7 @@ final class ImportModel {
     func startImport() {
         guard !isWorking else { return }
         isWorking = true
+        isReplacingConfiguration = true
         let importer = RimeDirectoryImporter(source: source, destination: destination)
         phase = .importing("正在复制文件…")
         userWords = UserWordsOutcome()
@@ -114,6 +119,7 @@ final class ImportModel {
             case .success(let report):
                 await finish(report)
             case .failure(let error):
+                isReplacingConfiguration = false
                 phase = .failed(Self.message(for: error))
                 Log.importer.error("Import failed: \(String(describing: error), privacy: .public)")
                 emit("Import failed: \(String(describing: error))")
@@ -148,6 +154,7 @@ final class ImportModel {
         Log.importer.notice("\(summary, privacy: .public)")
         emit(summary)
         onImported?()
+        isReplacingConfiguration = false
 
         guard serverRunning else { return }
         // The running Scribe still has the moved files open; a reload makes it

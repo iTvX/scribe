@@ -53,6 +53,30 @@ import Testing
         #expect(try String(contentsOf: root.appending(path: "real/sample.userdb/marker"), encoding: .utf8) == "marker")
     }
 
+    /// Links deeper down are copied as what they point to as well: a deploy
+    /// writing build/default.yaml in the copy once rewrote the file a link
+    /// there pointed to. A link back up is left out instead of copied forever.
+    @Test func linksAtAnyDepthStayOutOfTheOriginal() throws {
+        try write("config_version: \"1\"", to: "dotfiles/old.yaml")
+        try write("patch: {}", to: "real/lua/rime.lua")
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: root.appending(path: "real/build"), withIntermediateDirectories: true)
+        try fileManager.createSymbolicLink(at: root.appending(path: "real/build/default.yaml"),
+                                           withDestinationURL: root.appending(path: "dotfiles/old.yaml"))
+        try fileManager.createSymbolicLink(at: root.appending(path: "real/lua/loop"), withDestinationURL: root.appending(path: "real"))
+        try fileManager.createSymbolicLink(at: root.appending(path: "real/lua/dotfiles"), withDestinationURL: root.appending(path: "dotfiles"))
+
+        try ReplayCopy.make(of: root.appending(path: "real"), at: root.appending(path: "copy"))
+
+        #expect(!isLink("copy/build/default.yaml"))
+        #expect(!isLink("copy/lua/dotfiles"))
+        #expect(exists("copy/lua/dotfiles/old.yaml"))
+        #expect(!exists("copy/lua/loop"))
+        try write("deployed", to: "copy/build/default.yaml")
+        try write("changed", to: "copy/lua/dotfiles/old.yaml")
+        #expect(try String(contentsOf: root.appending(path: "dotfiles/old.yaml"), encoding: .utf8) == "config_version: \"1\"")
+    }
+
     @Test func refusesACopyInsideTheOriginal() throws {
         try write("patch: {}", to: "real/default.custom.yaml")
         #expect(throws: ReplayCopy.Failure.overlaps) {

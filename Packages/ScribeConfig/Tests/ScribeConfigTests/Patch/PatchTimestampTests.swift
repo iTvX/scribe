@@ -26,6 +26,14 @@ struct PatchTimestampTests {
         #expect(try modified(saved) == 1_700_000_001)
     }
 
+    /// The replaced file was moved on already: the next save goes past it.
+    @Test func aSaveBeforeAMovedTimeGoesPastIt() throws {
+        let displaced = try file(modified: 1_700_000_001)
+        let saved = try file(modified: 1_700_000_000.9)
+        CustomPatchWriter.moveModificationPastSecond(of: displaced, file: saved)
+        #expect(try modified(saved) == 1_700_000_002)
+    }
+
     @Test func aSaveInAnotherSecondKeepsItsTime() throws {
         let displaced = try file(modified: 1_700_000_000.2)
         let saved = try file(modified: 1_700_000_002.5)
