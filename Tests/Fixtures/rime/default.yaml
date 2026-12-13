@@ -11,3 +11,5 @@ switcher:
   caption: "〔方案選單〕"
   hotkeys:
     - F4
+    - Control+grave
+    - Control+Shift+plus

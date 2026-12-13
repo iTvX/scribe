@@ -30,6 +30,11 @@ final class ImportModel {
     private(set) var userWords = UserWordsOutcome()
     /// Shown before an import that would move existing files to a backup.
     var isConfirmingBackup = false
+    /// Whether the import being confirmed would drop unsaved edits on the
+    /// other pages: they would apply to the configuration it replaces.
+    private(set) var confirmationDropsEdits = false
+    /// Whether any page has unsaved edits; set by the app.
+    var hasUnsavedEdits: () -> Bool = { false }
     /// Called after an import has finished, so other pages can reload.
     var onImported: (() -> Void)?
 
@@ -82,9 +87,11 @@ final class ImportModel {
         }
     }
 
-    /// Imports, asking first when the destination has contents.
+    /// Imports, asking first when the destination has contents or a page
+    /// has unsaved edits, which the import drops.
     func requestImport() {
-        if destinationHasContents {
+        confirmationDropsEdits = hasUnsavedEdits()
+        if destinationHasContents || confirmationDropsEdits {
             isConfirmingBackup = true
         } else {
             startImport()

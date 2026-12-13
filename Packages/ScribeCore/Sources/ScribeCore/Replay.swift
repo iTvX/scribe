@@ -123,6 +123,9 @@ public struct ReplayScript: Equatable, Sendable {
     public var engines: Set<String>?
     public var steps: [Step]
 
+    /// The engines `@engines` may name: the tests' fake engine and librime.
+    public static let engineNames: Set<String> = ["fake", "rime"]
+
     public init(_ source: String) throws {
         engines = nil
         steps = []
@@ -145,7 +148,12 @@ public struct ReplayScript: Equatable, Sendable {
                 let words = line.split(separator: " ").map(String.init)
                 switch words[0] {
                 case "@engines":
-                    engines = Set(words.dropFirst())
+                    // A misspelt name would make every test skip the file.
+                    let names = Set(words.dropFirst())
+                    guard !names.isEmpty, names.isSubset(of: Self.engineNames) else {
+                        throw fail("expected \"@engines\" and one or more of \(Self.engineNames.sorted().joined(separator: ", "))")
+                    }
+                    engines = names
                 case "@option":
                     guard words.count == 3, let value = Bool(words[2]) else {
                         throw fail("expected \"@option NAME true|false\"")

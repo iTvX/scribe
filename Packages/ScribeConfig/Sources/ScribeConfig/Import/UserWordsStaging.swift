@@ -71,14 +71,24 @@ public struct UserWordsStaging: Equatable, Sendable {
         }.map { String($0.dropLast(".userdb.txt".count)) }
     }
 
-    /// Removes the staging folder once nothing in it is pending. Returns
-    /// whether the folder is gone.
+    /// Once every staged snapshot has been merged, removes them, then the
+    /// staging folder unless it holds something Scribe did not stage, which
+    /// stays. Returns whether no staged snapshot is left; false when the
+    /// folder cannot be read.
     @discardableResult
     public func removeIfMerged(installationID: String, since: Date? = nil) -> Bool {
+        let fileManager = FileManager.default
         let path = folder.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: path) else { return true }
+        guard fileManager.fileExists(atPath: path) else { return true }
+        guard let entries = try? fileManager.contentsOfDirectory(atPath: path) else { return false }
         guard pendingNames(installationID: installationID, since: since).isEmpty else { return false }
-        return (try? FileManager.default.removeItem(at: folder)) != nil
+        for entry in entries where entry.hasSuffix(".userdb.txt") {
+            guard (try? fileManager.removeItem(at: folder.appending(path: entry))) != nil else { return false }
+        }
+        if entries.allSatisfy({ $0.hasSuffix(".userdb.txt") || $0 == ".DS_Store" }) {
+            try? fileManager.removeItem(at: folder)
+        }
+        return true
     }
 
     private static func installationFile(in userDirectory: URL) -> InstallationFile? {

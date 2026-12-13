@@ -63,6 +63,54 @@ struct SettingsHandoffTests {
         #expect(try String(contentsOf: f.user.appending(path: "scribe.custom.yaml"), encoding: .utf8) == externalLooks)
     }
 
+    /// 撤销修改 on one page after a conflict must not bring back the other
+    /// page's stale values, nor let that page save over the other program.
+    @Test func revertingOnePageNeverRevivesOrOverwritesTheOther() throws {
+        let f = try Fixture()
+        let file = f.user.appending(path: "default.custom.yaml")
+        let external = "patch:\n  switcher/hotkeys: [F5]\n"
+
+        let clean = f.models().defaults
+        clean.pageSize = 9
+        try external.write(to: file, atomically: true, encoding: .utf8)
+        clean.save(.schemas)
+        #expect(clean.statuses[.schemas]?.isError == true)
+        clean.revert(.schemas)
+        #expect(clean.hotkeys == ["F5"])
+        #expect(!clean.hasEdits(.shortcuts))
+        #expect(!clean.hasEdits(.schemas))
+
+        try FileManager.default.removeItem(at: file)
+        let edited = f.models().defaults
+        edited.pageSize = 9
+        #expect(edited.addHotkey("F6") == nil)
+        try external.write(to: file, atomically: true, encoding: .utf8)
+        edited.save(.schemas)
+        edited.revert(.schemas)
+        #expect(edited.hasEdits(.shortcuts))
+        #expect(edited.hotkeys.last == "F6")
+        edited.save(.shortcuts)
+        #expect(edited.statuses[.shortcuts]?.isError == true)
+        #expect(try String(contentsOf: file, encoding: .utf8) == external)
+        edited.revert(.shortcuts)
+        #expect(edited.hotkeys == ["F5"])
+    }
+
+    /// Importing replaces the configuration the pages' edits apply to, so
+    /// with unsaved edits it asks first, even into an empty directory.
+    @Test func importWithUnsavedEditsAsksFirst() throws {
+        let f = try Fixture()
+        let m = f.models()
+        let importer = m.importer
+        importer.destination = f.root.appending(path: "empty-destination")
+        importer.hasUnsavedEdits = { m.defaults.hasEdits(.schemas) || m.looks.hasEdits }
+        m.defaults.pageSize = 9
+        importer.requestImport()
+        #expect(importer.isConfirmingBackup)
+        #expect(importer.confirmationDropsEdits)
+        #expect(!importer.isWorking)
+    }
+
     @Test func readyReceiverMustAcknowledgeBeforeOldQuits() async throws {
         let f = try Fixture()
         let old = f.models()
@@ -158,6 +206,63 @@ struct SettingsHandoffTests {
         source.tick(now: .now.addingTimeInterval(60))
         #expect(runtime.quitCount == 1)
         #expect(try f.store.read(token).phase == .committed)
+    }
+
+    /// A handoff record that disappears must not freeze either window for
+    /// good: past the deadline the old window takes its edits back, and the
+    /// new one gives up while the old one lives.
+    @Test func unreadableRecordUnfreezesAfterTheDeadline() async throws {
+        let f = try Fixture()
+        let old = f.models()
+        old.defaults.pageSize = 7
+        let runtime = FakeRuntime(pid: 100)
+        let source = f.coordinator(old, runtime)
+        source.start(scheduled: false)
+        source.tick(); source.tick()
+        await Task.yield()
+        let token = try #require(runtime.launched.first)
+
+        let new = f.models()
+        let newRuntime = FakeRuntime(pid: 200, build: "2")
+        newRuntime.living.append(runtime.process)
+        let receiver = f.coordinator(new, newRuntime)
+        receiver.start(token: token, scheduled: false)
+        #expect(new.session.isFrozen)
+
+        try f.store.remove(token)
+        source.tick(now: .now.addingTimeInterval(5))
+        #expect(old.session.isFrozen)
+        source.tick(now: .now.addingTimeInterval(200))
+        #expect(!old.session.isFrozen)
+        #expect(old.defaults.pageSize == 7)
+        #expect(runtime.quitCount == 0)
+
+        receiver.tick(now: .now.addingTimeInterval(200))
+        #expect(newRuntime.quitCount == 1)
+        #expect(source.prepareToQuit())
+    }
+
+    /// If the old window is gone, the new one keeps the edits it restored.
+    @Test func unreadableRecordWithTheSourceGoneKeepsTheEdits() async throws {
+        let f = try Fixture()
+        let old = f.models()
+        old.defaults.pageSize = 7
+        let runtime = FakeRuntime(pid: 100)
+        let source = f.coordinator(old, runtime)
+        source.start(scheduled: false)
+        source.tick(); source.tick()
+        await Task.yield()
+        let token = try #require(runtime.launched.first)
+
+        let new = f.models()
+        let newRuntime = FakeRuntime(pid: 200, build: "2")
+        let receiver = f.coordinator(new, newRuntime)
+        receiver.start(token: token, scheduled: false)
+        try f.store.remove(token)
+        receiver.tick(now: .now.addingTimeInterval(200))
+        #expect(newRuntime.quitCount == 0)
+        #expect(!new.session.isFrozen)
+        #expect(new.defaults.pageSize == 7)
     }
 
     @Test func deadReceiverDoesNotTakeSourceDown() async throws {

@@ -30,19 +30,20 @@ enum ReplayCommand {
             }
         } else {
             directory = fileManager.temporaryDirectory.appending(path: "scribe-replay-\(UUID().uuidString)", directoryHint: .isDirectory)
-            do {
-                try fileManager.copyItem(at: liveDirectory, to: directory)
-                for item in try fileManager.contentsOfDirectory(atPath: directory.path(percentEncoded: false)) where item.hasSuffix(".userdb") {
-                    try fileManager.removeItem(at: directory.appending(path: item))
-                }
-            } catch {
-                print("Cannot copy \(liveDirectory.path(percentEncoded: false)): \(error)")
-                return false
-            }
         }
         defer {
             if userDirectory == nil {
                 try? fileManager.removeItem(at: directory)
+            }
+        }
+        if userDirectory == nil {
+            // Without the user dictionaries, and with every link copied as
+            // what it points to, so the deploy below cannot reach the original.
+            do {
+                try ReplayCopy.make(of: liveDirectory, at: directory)
+            } catch {
+                print("Cannot copy \(liveDirectory.path(percentEncoded: false)): \(error)")
+                return false
             }
         }
 
@@ -59,9 +60,11 @@ enum ReplayCommand {
             engine.destroySession(probe)
         }
 
-        let session = InputSession(engine: engine)
+        // As the package tests do, so chords and !tick play here too.
+        let chordTimer = ManualChordTimer()
+        let session = InputSession(engine: engine, chordTimer: chordTimer)
         defer { session.close() }
-        let failures = ReplayRunner.run(script, in: session)
+        let failures = ReplayRunner.run(script, in: session, chordTimer: chordTimer)
         for failure in failures {
             print(failure)
         }

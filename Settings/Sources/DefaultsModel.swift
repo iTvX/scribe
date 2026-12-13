@@ -36,6 +36,10 @@ final class DefaultsModel {
     private(set) var activeSchema: String?
     private(set) var overrides: [SchemaOverride] = []
     private(set) var statuses: [Page: Status] = [:]
+    /// What the file held for a page's keys when its kept edits began: a
+    /// page keeps its edits through a reload for the other page, and must
+    /// not then save over values another program wrote meanwhile.
+    private var editBases: [Page: RimeDefaults] = [:]
 
     var schemaItems: [SchemaItem] = []
     var pageSize = DefaultsModel.defaultPageSize
@@ -59,9 +63,13 @@ final class DefaultsModel {
     // MARK: - Loading
 
     /// Reads everything from the user directory, keeping the unsaved edits of
-    /// `keeping` (the page that did not save).
+    /// `keeping` (the page that did not save), if it has any. A page without
+    /// edits shows what the file holds now.
     func load(keeping page: Page? = nil) {
         let kept = (schemaItems, pageSize, hotkeys, switchKey)
+        let keptPage = page.flatMap { hasEdits($0) ? $0 : nil }
+        let keptBase = keptPage.flatMap { editBases[$0] ?? loaded }
+        editBases = [:]
         statuses = statuses.filter { $0.key == page }
         guard let shared = directories.shared else {
             loaded = nil
@@ -86,13 +94,16 @@ final class DefaultsModel {
             loadError = Self.message(for: error)
             readOnlyReason = loadError
         }
-        switch page {
+        switch keptPage {
         case .schemas:
             (schemaItems, pageSize) = (kept.0, kept.1)
         case .shortcuts:
             (hotkeys, switchKey) = (kept.2, kept.3)
         case nil:
             break
+        }
+        if let keptPage, let keptBase {
+            editBases[keptPage] = keptBase
         }
         overrides = SchemaCatalog.overrides(for: schemaItems.map(\.schemaID), userDirectory: directories.user)
         emit(loadSummary)
@@ -167,12 +178,28 @@ final class DefaultsModel {
 
     // MARK: - Saving
 
+    private static func sameValues(of page: Page, _ lhs: RimeDefaults, _ rhs: RimeDefaults) -> Bool {
+        switch page {
+        case .schemas:
+            lhs.schemaList == rhs.schemaList && lhs.pageSize == rhs.pageSize
+        case .shortcuts:
+            lhs.switcherHotkeys == rhs.switcherHotkeys && lhs.switchKey == rhs.switchKey
+        }
+    }
+
     func revert(_ page: Page) {
         load(keeping: page == .schemas ? .shortcuts : .schemas)
     }
 
     func save(_ page: Page) {
         guard let loaded, let shared = directories.shared, readOnlyReason == nil else { return }
+        if let base = editBases[page], !Self.sameValues(of: page, base, loaded) {
+            // Another program changed this page's keys after its edits began.
+            emit("Settings save refused: \(page) changed on disk since its edits began")
+            statuses[page] = Status(message: Self.message(for: .changedOnDisk), isError: true,
+                                    file: directories.user.appending(path: "default.custom.yaml").resolvingSymlinksInPath())
+            return
+        }
         var changes: [PatchChange] = []
         switch page {
         case .schemas:

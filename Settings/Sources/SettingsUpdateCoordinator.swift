@@ -18,6 +18,8 @@ final class SettingsUpdateCoordinator {
     private var installObserver: NSObjectProtocol?
     private var outgoing: UUID?
     private var incoming: UUID?
+    /// The window that handed `incoming` over.
+    private var incomingSource: SettingsProcess?
     private var recovery: UUID?
     private var deadline = Date.distantFuture
     private var candidate: SettingsManifest?
@@ -55,6 +57,8 @@ final class SettingsUpdateCoordinator {
                     throw SettingsHandoffError.invalidRecord
                 }
                 incoming = token
+                incomingSource = record.source
+                deadline = now.addingTimeInterval(timeout)
                 session.updateMessage = "正在接续未保存的修改…"
                 restored = true
             } else if let record = try orphanedDraft(now: now) {
@@ -138,8 +142,13 @@ final class SettingsUpdateCoordinator {
         } catch {
             if outgoing != nil {
                 // Reading a receipt failed: never assume the new process owns it.
-                // Keep the old draft frozen until cancellation can be recorded.
+                // Keep the old draft frozen until cancellation can be recorded,
+                // or until the deadline: the new window gives up by then too.
+                guard now < deadline else { return abandonOutgoing() }
                 session.updateMessage = "暂时无法确认新版已接收修改，草稿仍保留。正在重试…"
+            } else if incoming != nil {
+                guard now >= deadline else { return }
+                abandonIncoming()
             } else {
                 session.updateMessage = "暂时无法保留更新草稿，当前窗口继续可用。"
                 session.canRetryUpdate = true
@@ -193,6 +202,32 @@ final class SettingsUpdateCoordinator {
         } catch {
             session.updateMessage = "暂时无法确认交接状态，草稿已保留。正在重试…"
         }
+    }
+
+    /// The handoff record can no longer be read, so whether the new window
+    /// took the edits cannot be known. A new window that cannot read it
+    /// either gives up while this one lives (abandonIncoming), so this
+    /// window takes its edits back; quitting keeps them as a draft.
+    private func abandonOutgoing() {
+        outgoing = nil
+        failedBuild = candidate?.build
+        session.isFrozen = false
+        session.canRetryUpdate = true
+        session.updateMessage = "无法确认新版是否接收了修改，当前窗口和草稿已保留。"
+    }
+
+    /// The receiving side of abandonOutgoing: the old window has the edits
+    /// while it lives, so this one quits; if it is gone, this one keeps them.
+    private func abandonIncoming() {
+        if let incomingSource, runtime.isAlive(incomingSource) {
+            isQuitting = true
+            runtime.quit()
+            return
+        }
+        incoming = nil
+        incomingSource = nil
+        session.isFrozen = false
+        session.updateMessage = "已切换到新版设置，未保存的修改已保留。"
     }
 
     func retry() {

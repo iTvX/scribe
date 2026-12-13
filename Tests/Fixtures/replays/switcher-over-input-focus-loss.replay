@@ -1,0 +1,10 @@
+# The schema menu (F4) opened over typed input. Losing focus closes the menu
+# and commits the input under it, as losing focus does without the menu, so
+# the input does not come back as marked text in the field being left.
+@engines rime
+n
+i                       => marked "ni"
+F4                      => handled; marked "〔方案選單〕"
+!commit-composition     => commit "ni"; marked ""; candidates none
+!commit-composition     => commit none
+n                       => marked "n"

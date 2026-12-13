@@ -168,7 +168,7 @@ runner 装在 `~/actions-runner-scribe-ci`，只登记在 iTvX/scribe 这一个�
 - 不安装、不登记、不启用输入法，不碰钥匙串；appcast 演练用的是临时目录里的一次性密钥；
 - 任务结束时，把构建出来的 app 从 LaunchServices 里注销（`Scripts/ci-forget-built-apps.sh`）。
 
-发布（`release.yml`）跑在同一台 Mac mini 上的另一个 runner（标签 `scribe-local`）上，签名用的钥匙串在那里。
+发布（`release.yml`）跑在同一台 Mac mini 上的另一个 runner（标签 `scribe-release`）上，签名用的钥匙串在那里。
 
 ## 打发布包
 

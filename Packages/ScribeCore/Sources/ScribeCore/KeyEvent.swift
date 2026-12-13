@@ -57,6 +57,15 @@ public struct KeyEvent: Hashable, Sendable, CustomStringConvertible {
         let prefix = KeyModifiers.named.filter { modifiers.contains($0.1) }.map { "\($0.0)+" }.joined()
         return prefix + Keysym.name(of: keycode)
     }
+
+    /// The key as Rime's configuration must write it, such as "Control+grave"
+    /// where `description` gives "Control+`", which librime cannot read. Nil
+    /// for a key the configuration cannot name.
+    public var configName: String? {
+        guard let key = Keysym.configName(of: keycode) else { return nil }
+        let prefix = KeyModifiers.named.filter { modifiers.contains($0.1) }.map { "\($0.0)+" }.joined()
+        return prefix + key
+    }
 }
 
 /// The X11 keysyms Scribe uses.
@@ -112,19 +121,47 @@ public enum Keysym {
             "Alt_L": altL, "Alt_R": altR, "Super_L": superL, "Super_R": superR,
             "KP_Decimal": 0xffae, "KP_Add": 0xffab, "KP_Subtract": 0xffad,
             "KP_Multiply": 0xffaa, "KP_Divide": 0xffaf, "KP_Equal": 0xffbd,
-            // Printable characters that are awkward to write on their own.
-            "numbersign": 0x23, "semicolon": 0x3b, "equal": 0x3d, "minus": 0x2d,
-            "comma": 0x2c, "period": 0x2e, "slash": 0x2f, "grave": 0x60,
-            "apostrophe": 0x27, "bracketleft": 0x5b, "bracketright": 0x5d, "backslash": 0x5c,
         ]
+        // Printable characters that are awkward to write on their own.
+        names.merge(punctuationNames.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
         for digit in 0...9 {
             names["KP_\(digit)"] = keypad(digit)
         }
-        for number in 1...12 {
+        for number in 1...35 {
             names["F\(number)"] = function(number)
         }
         return names
     }()
+
+    /// The X11 names of the printable ASCII characters that are not letters
+    /// or digits, which Rime's configuration needs: librime reads a bare
+    /// character only when it is the whole key, as in "comma" but "Control+comma".
+    static let punctuationNames: [Int32: String] = [
+        0x21: "exclam", 0x22: "quotedbl", 0x23: "numbersign", 0x24: "dollar", 0x25: "percent",
+        0x26: "ampersand", 0x27: "apostrophe", 0x28: "parenleft", 0x29: "parenright", 0x2a: "asterisk",
+        0x2b: "plus", 0x2c: "comma", 0x2d: "minus", 0x2e: "period", 0x2f: "slash",
+        0x3a: "colon", 0x3b: "semicolon", 0x3c: "less", 0x3d: "equal", 0x3e: "greater", 0x3f: "question",
+        0x40: "at", 0x5b: "bracketleft", 0x5c: "backslash", 0x5d: "bracketright", 0x5e: "asciicircum",
+        0x5f: "underscore", 0x60: "grave", 0x7b: "braceleft", 0x7c: "bar", 0x7d: "braceright", 0x7e: "asciitilde",
+    ]
+
+    /// The name Rime's configuration knows a key by: letters and digits as
+    /// themselves, other printable characters and the keys above by their
+    /// X11 names. Nil for a key librime cannot be told about by name, such
+    /// as a character outside ASCII.
+    public static func configName(of code: Int32) -> String? {
+        if let name = punctuationNames[code] {
+            return name
+        }
+        if let scalar = Unicode.Scalar(UInt32(code)), scalar.isASCII, scalar.properties.isAlphabetic || ("0"..."9").contains(Character(scalar)) {
+            return String(scalar)
+        }
+        if code == space {
+            return "space"
+        }
+        guard code > 0x7f, let name = names.filter({ $0.value == code }).map(\.key).min() else { return nil }
+        return name
+    }
 
     static func code(named name: String) -> Int32? {
         if let code = names[name] {

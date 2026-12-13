@@ -20,6 +20,17 @@ import Testing
     #expect(script.steps[3].expectations == [.commit(nil), .handled(false)])
 }
 
+/// A misspelt engine, such as "librime", would make every test skip the file.
+@Test func rejectsUnknownOrMissingEngines() throws {
+    #expect(try ReplayScript("@engines rime fake\na").engines == ["rime", "fake"])
+    #expect(throws: ReplayScript.ParseError(line: 1, message: "expected \"@engines\" and one or more of fake, rime")) {
+        try ReplayScript("@engines librime\na")
+    }
+    #expect(throws: ReplayScript.ParseError(line: 2, message: "expected \"@engines\" and one or more of fake, rime")) {
+        try ReplayScript("# no engines\n@engines\na")
+    }
+}
+
 @Test func quotedTextMayContainSeparators() throws {
     let script = try ReplayScript(#"a => marked "a # b; c""#)
     #expect(script.steps[0].expectations == [.marked("a # b; c")])

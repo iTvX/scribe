@@ -321,14 +321,21 @@ public final class InputSession {
     /// text is lost.
     public func commitComposition() -> [SessionAction] {
         guard let session = activeSession() else { return [] }
-        guard let input = engine.input(in: session), !input.isEmpty else {
-            // A menu with no typed input, such as the schema menu (F4), has
-            // nothing to commit: close it as Escape does, so it does not stay
-            // in the client and keep the next keys.
-            guard engine.status(in: session)?.isComposing == true else { return [] }
+        // A menu with no typed input, such as the schema menu (F4), has
+        // nothing to commit: close it as Escape does, so it does not stay in
+        // the client and keep the next keys. Closing a menu opened over typed
+        // input brings that input back, which is committed below. A bounded
+        // number of tries, in case a menu never closes.
+        var closedMenus = 0
+        while engine.input(in: session)?.isEmpty != false,
+              engine.status(in: session)?.isComposing == true,
+              closedMenus < 4 {
             _ = engine.processKey(Keysym.escape, modifiers: 0, in: session)
             clearChord()
-            return update(session)
+            closedMenus += 1
+        }
+        guard let input = engine.input(in: session), !input.isEmpty else {
+            return closedMenus > 0 ? update(session) : []
         }
         engine.clearComposition(in: session)
         clearChord()

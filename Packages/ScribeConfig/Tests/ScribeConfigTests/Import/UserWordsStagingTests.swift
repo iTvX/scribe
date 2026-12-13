@@ -86,6 +86,29 @@ struct UserWordsStagingTests {
         #expect(!itemExists(staging.folder))
     }
 
+    /// The sync directory may be shared: only what Scribe staged goes, and
+    /// a folder holding anything else stays.
+    @Test func leavesFilesItDidNotStage() throws {
+        let root = try Self.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let staging = UserWordsStaging(syncDirectory: root.appending(path: "sync", directoryHint: .isDirectory))
+        let other = try Self.write("other\n", to: staging.folder.appending(path: "other.txt"))
+        #expect(staging.removeIfMerged(installationID: "scribe-id"))
+        #expect(itemExists(other))
+
+        let stagedAt = Date(timeIntervalSinceNow: -3600)
+        try Self.write("# a\n", to: staging.folder.appending(path: "a.userdb.txt"), modified: stagedAt)
+        try Self.write("# a\n", to: staging.syncDirectory.appending(path: "scribe-id/a.userdb.txt"), modified: stagedAt.addingTimeInterval(1))
+        #expect(staging.removeIfMerged(installationID: "scribe-id"))
+        #expect(!itemExists(staging.folder.appending(path: "a.userdb.txt")))
+        #expect(itemExists(other))
+
+        try FileManager.default.removeItem(at: other)
+        try Self.write("", to: staging.folder.appending(path: ".DS_Store"))
+        #expect(staging.removeIfMerged(installationID: "scribe-id"))
+        #expect(!itemExists(staging.folder))
+    }
+
     private static func makeRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

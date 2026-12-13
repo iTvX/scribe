@@ -39,8 +39,10 @@ public struct Theme: Equatable, Sendable {
     public var cornerRadius: Double
     public var hilitedCornerRadius: Double
     public var surroundingExtraExpansion: Double
-    /// At least 0.
+    /// From 0 to `maximumShadowSize`.
     public var shadowSize: Double
+    /// The largest `shadow_size` drawn; the 外观 page offers 0 to 100.
+    public static let maximumShadowSize: Double = 100
     public var borderWidth: Double
     public var borderHeight: Double
     /// `line_spacing`: between candidates.
@@ -159,7 +161,9 @@ public struct Theme: Equatable, Sendable {
         lineSpacing = double("line_spacing") ?? lineSpacing
         spacing = double("spacing") ?? spacing
         baseOffset = double("base_offset") ?? baseOffset
-        shadowSize = double("shadow_size").map { max(0, $0) } ?? shadowSize
+        // At most what the 外观 page offers: a hand-written 1e18 crashed the
+        // drawing, and a few thousand drew a shadow bitmap of gigabytes.
+        shadowSize = double("shadow_size").map { $0.isFinite ? min(Self.maximumShadowSize, max(0, $0)) : 0 } ?? shadowSize
 
         fonts.face = string("font_face") ?? fonts.face
         fonts.point = double("font_point") ?? fonts.point

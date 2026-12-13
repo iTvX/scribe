@@ -79,6 +79,9 @@ struct ScribeSettingsApp: App {
                 schemaName: defaults.activeSchema.map { defaults.name(ofSchema: $0) })
         }
         importModel.onImported = refresh
+        importModel.hasUnsavedEdits = { [defaults, looks] in
+            defaults.hasEdits(.schemas) || defaults.hasEdits(.shortcuts) || looks.hasEdits
+        }
         refresh()
         let restored = updates.start(token: Self.argument("--settings-handoff").flatMap(UUID.init(uuidString:)))
         guard !restored else { return }
