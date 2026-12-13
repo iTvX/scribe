@@ -154,6 +154,23 @@ struct SettingsHandoffTests {
         #expect(try contents().contains("F6"))
     }
 
+    /// Staged words count as merged only once each of them was found
+    /// merged: a manifest that went missing meanwhile makes them lost.
+    @Test func stagedWordsAreMergedOnlyWhenEachWasSeenMerged() {
+        let expected: Set = ["a", "b"]
+        var confirmed: Set<String> = []
+        #expect(ImportModel.syncState(after: .init(pending: ["a", "b"]), expected: expected, confirmed: &confirmed) == nil)
+        #expect(ImportModel.syncState(after: .init(merged: ["a"], pending: ["b"]), expected: expected, confirmed: &confirmed) == nil)
+        #expect(ImportModel.syncState(after: .init(merged: ["b"]), expected: expected, confirmed: &confirmed) == .merged)
+
+        var none: Set<String> = []
+        #expect(ImportModel.syncState(after: .init(), expected: expected, confirmed: &none) == .lost)
+        var some: Set<String> = []
+        #expect(ImportModel.syncState(after: .init(merged: ["a"], lost: ["b"]), expected: expected, confirmed: &some) == .lost)
+        var unreadable: Set<String> = []
+        #expect(ImportModel.syncState(after: .init(unreadable: true), expected: expected, confirmed: &unreadable) == .lost)
+    }
+
     /// Importing replaces the configuration the pages' edits apply to, so
     /// with unsaved edits it asks first, even into an empty directory.
     @Test func importWithUnsavedEditsAsksFirst() throws {

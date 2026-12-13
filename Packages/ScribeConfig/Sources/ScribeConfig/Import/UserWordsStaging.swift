@@ -50,6 +50,13 @@ public struct UserWordsStaging: Equatable, Sendable {
         public var unreadable = false
 
         public var isMerged: Bool { pending.isEmpty && lost.isEmpty && !unreadable }
+
+        public init(merged: [String] = [], pending: [String] = [], lost: [String] = [], unreadable: Bool = false) {
+            self.merged = merged
+            self.pending = pending
+            self.lost = lost
+            self.unreadable = unreadable
+        }
     }
 
     public var syncDirectory: URL
@@ -118,7 +125,7 @@ public struct UserWordsStaging: Equatable, Sendable {
     /// Names this installation staged and its sync has not merged yet: no
     /// backup of its own newer than the staging, or than `since`.
     public func pendingNames(installationID: String, since: Date? = nil) -> [String] {
-        (readManifest() ?? []).filter { isOwn($0) && !isMerged($0, installationID: installationID, since: since) }.map(\.name)
+        (readManifest() ?? []).filter { Self.isValid($0) && isOwn($0) && !isMerged($0, installationID: installationID, since: since) }.map(\.name)
     }
 
     /// Removes the snapshots this installation staged once its sync merged
@@ -129,7 +136,7 @@ public struct UserWordsStaging: Equatable, Sendable {
         var progress = Progress()
         var remaining: [Staged] = []
         for record in records {
-            if !isOwn(record) {
+            if !Self.isValid(record) || !isOwn(record) {
                 progress.lost.append(record.name)
             } else if isMerged(record, installationID: installationID, since: since), Self.removeFile(file(of: record)) {
                 progress.merged.append(record.name)
@@ -139,18 +146,28 @@ public struct UserWordsStaging: Equatable, Sendable {
             }
         }
         try? writeManifest(remaining)
-        for folder in Set(records.map(\.folder)) where !remaining.contains(where: { $0.folder == folder }) {
+        // Only folders a staging can have made: a manifest edited by hand
+        // never names another folder for removal.
+        for folder in Set(records.filter(Self.isValid).map(\.folder)) where !remaining.contains(where: { $0.folder == folder }) {
             Self.removeFolderIfEmpty(syncDirectory.appending(path: folder, directoryHint: .isDirectory))
         }
         return progress
+    }
+
+    /// Whether a record names what `stage` writes: a folder named
+    /// `squirrel-import-<UUID>` and a dictionary name that is one plain
+    /// path component.
+    static func isValid(_ record: Staged) -> Bool {
+        let id = record.folder.dropFirst(folderPrefix.count)
+        return record.folder.hasPrefix(folderPrefix) && UUID(uuidString: String(id)) != nil
+            && !record.name.isEmpty && !record.name.contains("/") && record.name != "." && record.name != ".."
     }
 
     /// Whether the snapshot is in place as staged: a file, not a link, in
     /// a folder of the staging's that is not a link, with the digest staged.
     private func isOwn(_ record: Staged) -> Bool {
         let staged = file(of: record)
-        return record.folder.hasPrefix(Self.folderPrefix) && !record.folder.contains("/")
-            && !Self.isLink(staged.deletingLastPathComponent()) && Self.isFile(staged)
+        return !Self.isLink(staged.deletingLastPathComponent()) && Self.isFile(staged)
             && (try? Self.digest(of: staged)) == record.digest
     }
 

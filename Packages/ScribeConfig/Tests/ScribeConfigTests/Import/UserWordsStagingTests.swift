@@ -191,6 +191,20 @@ struct UserWordsStagingTests {
         #expect(itemExists(inside))
     }
 
+    /// A manifest edited by hand never makes it touch another folder.
+    @Test func ignoresRecordsNamingAnythingElse() throws {
+        let staging = staging()
+        let unrelated = try Self.write("", to: root.appending(path: "sync/unrelated/.DS_Store"))
+        let records = [
+            UserWordsStaging.Staged(folder: "unrelated", name: "a", digest: "x", stagedAt: .now),
+            UserWordsStaging.Staged(folder: UserWordsStaging.folderPrefix + "not-a-uuid", name: "b", digest: "x", stagedAt: .now),
+            UserWordsStaging.Staged(folder: UserWordsStaging.folderPrefix + UUID().uuidString.lowercased(), name: "../c", digest: "x", stagedAt: .now),
+        ]
+        try JSONEncoder().encode(records).write(to: try #require(staging.manifest))
+        #expect(staging.removeIfMerged(installationID: "scribe-id") == .init(lost: ["a", "b", "../c"]))
+        #expect(itemExists(unrelated))
+    }
+
     @Test func removesAFolderHoldingOnlyFindersFile() throws {
         let stagedAt = Date(timeIntervalSinceNow: -60)
         var staging = staging()

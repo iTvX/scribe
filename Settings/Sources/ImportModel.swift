@@ -228,28 +228,47 @@ final class ImportModel {
 
     /// Polls once a second until Scribe has backed up every staged
     /// dictionary after `since`, then removes the staged snapshots. One
-    /// gone or changed before then was not merged: never reported so.
+    /// gone or changed before then was not merged, nor one the manifest no
+    /// longer lists: never reported so.
     private func waitForSync(_ staging: UserWordsStaging, installationID: String, since: Date) async {
         let deadline = ContinuousClock.now + Self.syncTimeout
+        let expected = Set(userWords.staged)
+        var confirmed: Set<String> = []
         while ContinuousClock.now < deadline {
             try? await Task.sleep(for: .seconds(1))
             let progress = staging.removeIfMerged(installationID: installationID, since: since)
-            if !progress.lost.isEmpty || progress.unreadable {
+            switch Self.syncState(after: progress, expected: expected, confirmed: &confirmed) {
+            case .lost:
                 userWords.syncState = .lost
                 Log.importer.error("Staged user words gone or changed before a merge: \(progress.lost.joined(separator: ", "), privacy: .public)")
-                emit("User words lost before Scribe's sync: \(progress.lost.joined(separator: ", "))")
+                emit("User words lost before Scribe's sync: \(expected.subtracting(confirmed).sorted().joined(separator: ", "))")
                 return
-            }
-            if progress.isMerged {
+            case .merged:
                 userWords.syncState = .merged
                 Log.importer.notice("Scribe merged the staged user words; removed them from \(staging.folder.path(percentEncoded: false), privacy: .public)")
                 emit("User words merged by Scribe's sync")
                 return
+            default:
+                continue
             }
         }
         userWords.syncState = .waiting
         Log.importer.notice("Still waiting for Scribe to sync \(staging.folder.path(percentEncoded: false), privacy: .public)")
         emit("User words still waiting for Scribe's sync")
+    }
+
+    /// What one check says about the staged words of this import, nil while
+    /// they are waiting. `confirmed` gathers the names found merged so far:
+    /// one the manifest no longer lists, gone with nothing left to wait
+    /// for, was lost, not merged.
+    static func syncState(after progress: UserWordsStaging.Progress, expected: Set<String>,
+                          confirmed: inout Set<String>) -> UserWordsOutcome.SyncState? {
+        confirmed.formUnion(progress.merged)
+        let unaccounted = progress.pending.isEmpty ? expected.subtracting(confirmed) : []
+        if !progress.lost.isEmpty || progress.unreadable || !unaccounted.isEmpty {
+            return .lost
+        }
+        return expected.isSubset(of: confirmed) ? .merged : nil
     }
 
     /// Posts one of the running Scribe's notifications. Only for the live directory.
