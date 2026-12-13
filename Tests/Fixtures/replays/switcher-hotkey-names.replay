@@ -1,0 +1,7 @@
+# The 快捷键 page saves recorded shortcuts with X11 names, which librime
+# reads: Control+grave and Control+Shift+plus open the schema menu as F4 does.
+@engines rime
+Control+grave           => handled; marked "〔方案選單〕"
+Escape                  => marked ""
+Control+Shift+plus      => handled; marked "〔方案選單〕"
+Escape                  => marked ""

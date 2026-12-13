@@ -15,8 +15,9 @@ enum KeySymbols {
         return text + (symbols[key] ?? (key.count == 1 ? key.uppercased() : key))
     }
 
-    /// The Rime name of the key a key-down event types, or nil for keys Rime
-    /// has no name for and Command shortcuts.
+    /// The Rime name of the key a key-down event types, as librime reads it
+    /// in default.yaml ("Control+grave", not "Control+`"), or nil for keys
+    /// Rime has no name for and Command shortcuts.
     static func rimeName(of event: NSEvent) -> String? {
         var flags: MacModifierFlags = []
         if event.modifierFlags.contains(.shift) { flags.insert(.shift) }
@@ -29,7 +30,7 @@ enum KeySymbols {
             characters: event.characters,
             charactersIgnoringModifiers: event.charactersIgnoringModifiers,
             flags: flags
-        )?.description
+        )?.configName
     }
 
     /// The key without its modifiers, as KeyEvent names it.

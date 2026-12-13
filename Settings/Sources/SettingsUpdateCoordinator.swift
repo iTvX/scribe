@@ -11,6 +11,9 @@ final class SettingsUpdateCoordinator {
     let looks: LooksModel
     let importer: ImportModel
     var timeout: TimeInterval = 30
+    /// How much longer than the sending window a receiving one waits, from
+    /// the same start, so that the sender decides first.
+    static let receiverGrace: TimeInterval = 5
     /// A draft nobody has touched for this long is dropped instead of restored.
     static let draftLifetime: TimeInterval = 7 * 24 * 60 * 60
     static let restoredMessage = "已恢复上次关闭时没有保存的修改，请检查后保存；不需要的话点「撤销修改」。"
@@ -18,6 +21,9 @@ final class SettingsUpdateCoordinator {
     private var installObserver: NSObjectProtocol?
     private var outgoing: UUID?
     private var incoming: UUID?
+    /// The window that handed `incoming` over, and when it did.
+    private var incomingSource: SettingsProcess?
+    private var incomingCreatedAt: Date?
     private var recovery: UUID?
     private var deadline = Date.distantFuture
     private var candidate: SettingsManifest?
@@ -55,6 +61,9 @@ final class SettingsUpdateCoordinator {
                     throw SettingsHandoffError.invalidRecord
                 }
                 incoming = token
+                incomingSource = record.source
+                incomingCreatedAt = record.createdAt
+                deadline = record.createdAt.addingTimeInterval(timeout + Self.receiverGrace)
                 session.updateMessage = "正在接续未保存的修改…"
                 restored = true
             } else if let record = try orphanedDraft(now: now) {
@@ -99,16 +108,24 @@ final class SettingsUpdateCoordinator {
         guard !isQuitting else { return }
         do {
             if let incoming {
+                // The sender gave up and took its edits back.
+                if store.isAbandoned(incoming) { return abandonIncoming(now: now) }
                 let record = try store.read(incoming)
                 if record.phase == .cancelled {
                     isQuitting = true
                     runtime.quit()
-                } else if record.phase == .committed || (record.phase == .ready && !runtime.isAlive(record.source)) {
-                    if record.phase == .ready { try store.transition(incoming, from: .ready, to: .committed) }
+                } else if record.phase == .committed {
                     self.incoming = nil
                     recovery = incoming
                     session.isFrozen = false
                     session.updateMessage = "已切换到新版设置，未保存的修改已保留。"
+                } else if record.phase == .ready && !runtime.isAlive(record.source) {
+                    // The old window went after the receipt: whether it gave
+                    // the handoff up or left newer edits decides.
+                    abandonIncoming(now: now)
+                } else if now >= deadline {
+                    // The sender has not committed by the shared deadline.
+                    abandonIncoming(now: now)
                 }
                 return
             }
@@ -138,8 +155,13 @@ final class SettingsUpdateCoordinator {
         } catch {
             if outgoing != nil {
                 // Reading a receipt failed: never assume the new process owns it.
-                // Keep the old draft frozen until cancellation can be recorded.
+                // Keep the old draft frozen until cancellation can be recorded,
+                // or until the deadline: the new window gives up by then too.
+                guard now < deadline else { return abandonOutgoing() }
                 session.updateMessage = "暂时无法确认新版已接收修改，草稿仍保留。正在重试…"
+            } else if incoming != nil {
+                guard now >= deadline else { return }
+                abandonIncoming(now: now)
             } else {
                 session.updateMessage = "暂时无法保留更新草稿，当前窗口继续可用。"
                 session.canRetryUpdate = true
@@ -193,6 +215,81 @@ final class SettingsUpdateCoordinator {
         } catch {
             session.updateMessage = "暂时无法确认交接状态，草稿已保留。正在重试…"
         }
+    }
+
+    /// The handoff record can no longer be read, so whether the new window
+    /// took the edits cannot be known. This window takes them back and says
+    /// so apart from the record; the new window gives up when it sees that,
+    /// or at the same deadline (abandonIncoming). Quitting keeps the edits
+    /// as a draft.
+    private func abandonOutgoing() {
+        if let outgoing { try? store.markAbandoned(outgoing) }
+        outgoing = nil
+        failedBuild = candidate?.build
+        session.isFrozen = false
+        session.canRetryUpdate = true
+        session.updateMessage = "无法确认新版是否接收了修改，当前窗口和草稿已保留。"
+    }
+
+    /// The receiving side of a handoff that will not complete. While the
+    /// old window lives it has the edits, so this one quits. Once it is
+    /// gone, its edits went where it left them: if it gave the handoff up,
+    /// or left a newer draft, this window's copy is stale and only that
+    /// draft, if any, is restored. Otherwise it went before giving up, and
+    /// this copy is the only one.
+    private func abandonIncoming(now: Date) {
+        if let incomingSource, runtime.isAlive(incomingSource) {
+            isQuitting = true
+            runtime.quit()
+            return
+        }
+        guard let token = incoming else { return }
+        let abandoned = store.isAbandoned(token)
+        incoming = nil
+        incomingSource = nil
+        var newer: SettingsHandoff?
+        if let orphan = try? orphanedDraft(now: now), orphan.createdAt > (incomingCreatedAt ?? .distantPast) {
+            newer = orphan
+        }
+        guard abandoned || newer != nil else {
+            // Ours from now on, as after a commit, so a quit updates this
+            // draft. A record that cannot be committed goes instead: this
+            // window holds the edits, and a quit keeps them in a new one.
+            let committed = (try? store.transition(token, from: .ready, to: .committed)) == true
+                || (try? store.read(token))?.phase == .committed
+            if committed {
+                recovery = token
+            } else {
+                try? store.remove(token)
+            }
+            session.isFrozen = false
+            session.updateMessage = "已切换到新版设置，未保存的修改已保留。"
+            return
+        }
+        // Drop the stale copy, here and in the store, where it would come
+        // back as a draft: show what the files hold.
+        try? store.remove(token)
+        defaults.load()
+        looks.load(activeSchema: defaults.activeSchema, schemaName: defaults.activeSchema.map { defaults.name(ofSchema: $0) })
+        do {
+            if let newer {
+                try restore(newer.draft)
+                guard try store.claim(newer, by: runtime.process) else {
+                    isQuitting = true
+                    runtime.quit()
+                    return
+                }
+                recovery = newer.token
+                session.updateMessage = Self.restoredMessage
+            } else {
+                session.updateMessage = "旧窗口已经收回未保存的修改，这里显示的是文件里现在的设置。"
+            }
+        } catch {
+            defaults.load()
+            looks.load(activeSchema: defaults.activeSchema, schemaName: defaults.activeSchema.map { defaults.name(ofSchema: $0) })
+            session.updateMessage = "无法接续设置，这里显示的是文件里现在的设置。"
+        }
+        session.isFrozen = false
     }
 
     func retry() {
@@ -268,10 +365,15 @@ final class SettingsUpdateCoordinator {
     /// Ones untouched for `draftLifetime` are deleted instead.
     private func orphanedDraft(now: Date) throws -> SettingsHandoff? {
         let directory = defaults.directories.user.standardizedFileURL
-        let orphans = try store.records().filter {
+        var orphans = try store.records().filter {
             $0.draft.userDirectory == directory
                 && !runtime.isAlive($0.source) && !($0.receiver.map(runtime.isAlive) ?? false)
         }
+        // A handoff its sender gave up is no draft: the sender took the
+        // edits back, and kept, saved or dropped them itself.
+        let abandoned = orphans.filter { store.isAbandoned($0.token) }
+        for record in abandoned { try? store.discard(record) }
+        orphans.removeAll { record in abandoned.contains { $0.token == record.token } }
         let isStale = { (record: SettingsHandoff) in now.timeIntervalSince(record.createdAt) > Self.draftLifetime }
         for record in orphans where isStale(record) { try? store.discard(record) }
         return orphans.first { !isStale($0) }

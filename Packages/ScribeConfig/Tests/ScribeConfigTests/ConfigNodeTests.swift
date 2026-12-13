@@ -214,3 +214,11 @@ struct ConfigNodeGetterTests {
         #expect(list == .list([.scalar("false"), .scalar("0.25")]))
     }
 }
+
+/// A top-level "" or "/" names the root again, so a snapshot reads it as
+/// null: reading it by path recursed until the stack ran out, which crashed
+/// Scribe Settings on every launch. Deeper, "" is an ordinary key.
+@Test func snapshotsReadKeysNamingTheRootAsNull() {
+    let source: ConfigNode = ["": "empty", "/": "slash", "//": "slashes", "style": ["font_point": 16, "": "deeper"]]
+    #expect(ConfigNode(snapshotOf: source) == ["": nil, "/": nil, "//": nil, "style": ["font_point": 16, "": "deeper"]])
+}

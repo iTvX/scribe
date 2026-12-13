@@ -58,6 +58,8 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(SettingsStyle.canvas)
+            // An import that starts by itself may begin on another page.
+            .disabled(importModel.isReplacingConfiguration && session.selection != .importing)
         }
         .tint(SettingsStyle.accent)
         .frame(minWidth: 850, minHeight: 620)
@@ -99,6 +101,8 @@ struct SettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // An import replaces what the other pages edit.
+                    .disabled(importModel.isReplacingConfiguration && page != .importing)
                     .accessibilityAddTraits(session.selection == page ? .isSelected : [])
                     .accessibilityIdentifier("settings.page.\(page.rawValue)")
                 }

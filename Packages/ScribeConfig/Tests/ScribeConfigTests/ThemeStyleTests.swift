@@ -74,6 +74,10 @@ struct ThemeStyleTests {
 
     @Test func shadowSizeIsAtLeastZero() {
         #expect(makeTheme(style: ["shadow_size": -3]).shadowSize == 0)
+        // At most what the 外观 page offers: larger ones crashed or hung drawing.
+        #expect(makeTheme(style: ["shadow_size": 150]).shadowSize == 100)
+        #expect(makeTheme(style: ["shadow_size": "1e18"]).shadowSize == 100)
+        #expect(makeTheme(style: ["shadow_size": "inf"]).shadowSize == 0)
         #expect(makeTheme(style: ["shadow_size": 2], scheme: ["shadow_size": -1]).shadowSize == 0)
         #expect(makeTheme(style: ["shadow_size": 2]).shadowSize == 2)
     }

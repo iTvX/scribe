@@ -101,7 +101,8 @@ struct DirectoryCopier {
     }
 
     private mutating func skipReason(path: String, name: String, atRoot: Bool) -> SkipReason? {
-        if name == ".DS_Store" {
+        // Another installation's list of what it staged is not this one's.
+        if name == ".DS_Store" || (atRoot && name == UserWordsStaging.manifestName) {
             return .systemFile
         }
         if path == syncDirectoryPath {

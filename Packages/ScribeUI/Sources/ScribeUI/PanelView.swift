@@ -30,6 +30,10 @@ struct PanelHit: Equatable {
 /// offscreen render is exactly what the window shows.
 @MainActor
 class PanelView: NSView {
+    /// The most pixels a highlight's shadow bitmap may have, about 4000 by
+    /// 4000; the largest shadow_size on a Retina display needs under half.
+    static let maximumShadowPixels: CGFloat = 16_000_000
+
     private(set) var theme: PanelTheme?
     private(set) var text: PanelText?
     private let textLayout = PanelTextLayout()
@@ -255,9 +259,14 @@ class PanelView: NSView {
         let blur = 2 * radius
         let margin = 2 * blur + abs(offset.width) + abs(offset.height)
         let box = path.boundingBoxOfPath.insetBy(dx: -margin, dy: -margin).integral
-        let width = Int((box.width * scale).rounded(.up))
-        let height = Int((box.height * scale).rounded(.up))
-        guard width > 0, height > 0, let shadow = CGContext(
+        let pixelWidth = (box.width * scale).rounded(.up)
+        let pixelHeight = (box.height * scale).rounded(.up)
+        // No shadow rather than a crash or a bitmap of gigabytes.
+        guard pixelWidth.isFinite, pixelHeight.isFinite, pixelWidth > 0, pixelHeight > 0,
+              pixelWidth * pixelHeight <= Self.maximumShadowPixels else { return }
+        let width = Int(pixelWidth)
+        let height = Int(pixelHeight)
+        guard let shadow = CGContext(
             data: nil,
             width: width,
             height: height,

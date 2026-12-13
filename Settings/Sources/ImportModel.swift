@@ -22,6 +22,10 @@ final class ImportModel {
     }
 
     private(set) var isWorking = false
+    /// From the start of an import until the pages show what it imported:
+    /// the other pages stay closed meanwhile, since edits made there would
+    /// be dropped. Waiting for the sync afterwards does not count.
+    private(set) var isReplacingConfiguration = false
 
     var source: URL
     var destination: URL
@@ -30,6 +34,11 @@ final class ImportModel {
     private(set) var userWords = UserWordsOutcome()
     /// Shown before an import that would move existing files to a backup.
     var isConfirmingBackup = false
+    /// Whether the import being confirmed would drop unsaved edits on the
+    /// other pages: they would apply to the configuration it replaces.
+    private(set) var confirmationDropsEdits = false
+    /// Whether any page has unsaved edits; set by the app.
+    var hasUnsavedEdits: () -> Bool = { false }
     /// Called after an import has finished, so other pages can reload.
     var onImported: (() -> Void)?
 
@@ -71,10 +80,12 @@ final class ImportModel {
         guard !handledLaunch else { return }
         handledLaunch = true
         if let installationID = UserWordsStaging.installationID(in: destination) {
-            let staging = UserWordsStaging(userDirectory: destination)
-            if FileManager.default.fileExists(atPath: staging.folder.path(percentEncoded: false)),
-               staging.removeIfMerged(installationID: installationID) {
-                Log.importer.notice("Removed merged user words in \(staging.folder.path(percentEncoded: false), privacy: .public)")
+            let progress = UserWordsStaging(userDirectory: destination).removeIfMerged(installationID: installationID)
+            if !progress.merged.isEmpty {
+                Log.importer.notice("Removed merged user words: \(progress.merged.joined(separator: ", "), privacy: .public)")
+            }
+            if !progress.lost.isEmpty || progress.unreadable {
+                Log.importer.error("Staged user words gone or changed before a merge: \(progress.lost.joined(separator: ", "), privacy: .public); manifest unreadable \(progress.unreadable, privacy: .public)")
             }
         }
         if importsOnLaunch {
@@ -82,9 +93,11 @@ final class ImportModel {
         }
     }
 
-    /// Imports, asking first when the destination has contents.
+    /// Imports, asking first when the destination has contents or a page
+    /// has unsaved edits, which the import drops.
     func requestImport() {
-        if destinationHasContents {
+        confirmationDropsEdits = hasUnsavedEdits()
+        if destinationHasContents || confirmationDropsEdits {
             isConfirmingBackup = true
         } else {
             startImport()
@@ -94,6 +107,7 @@ final class ImportModel {
     func startImport() {
         guard !isWorking else { return }
         isWorking = true
+        isReplacingConfiguration = true
         let importer = RimeDirectoryImporter(source: source, destination: destination)
         phase = .importing("正在复制文件…")
         userWords = UserWordsOutcome()
@@ -107,6 +121,7 @@ final class ImportModel {
             case .success(let report):
                 await finish(report)
             case .failure(let error):
+                isReplacingConfiguration = false
                 phase = .failed(Self.message(for: error))
                 Log.importer.error("Import failed: \(String(describing: error), privacy: .public)")
                 emit("Import failed: \(String(describing: error))")
@@ -141,6 +156,7 @@ final class ImportModel {
         Log.importer.notice("\(summary, privacy: .public)")
         emit(summary)
         onImported?()
+        isReplacingConfiguration = false
 
         guard serverRunning else { return }
         // The running Scribe still has the moved files open; a reload makes it
@@ -195,7 +211,7 @@ final class ImportModel {
 
         if !unmerged.isEmpty {
             // The imported sync_dir, or the sync folder of the imported directory.
-            let staging = UserWordsStaging(userDirectory: report.destination)
+            var staging = UserWordsStaging(userDirectory: report.destination)
             do {
                 try staging.stage(unmerged)
                 outcome.staged = unmerged.keys.sorted()
@@ -211,21 +227,48 @@ final class ImportModel {
     }
 
     /// Polls once a second until Scribe has backed up every staged
-    /// dictionary after `since`, then removes the staging folder.
+    /// dictionary after `since`, then removes the staged snapshots. One
+    /// gone or changed before then was not merged, nor one the manifest no
+    /// longer lists: never reported so.
     private func waitForSync(_ staging: UserWordsStaging, installationID: String, since: Date) async {
         let deadline = ContinuousClock.now + Self.syncTimeout
+        let expected = Set(userWords.staged)
+        var confirmed: Set<String> = []
         while ContinuousClock.now < deadline {
             try? await Task.sleep(for: .seconds(1))
-            if staging.removeIfMerged(installationID: installationID, since: since) {
+            let progress = staging.removeIfMerged(installationID: installationID, since: since)
+            switch Self.syncState(after: progress, expected: expected, confirmed: &confirmed) {
+            case .lost:
+                userWords.syncState = .lost
+                Log.importer.error("Staged user words gone or changed before a merge: \(progress.lost.joined(separator: ", "), privacy: .public)")
+                emit("User words lost before Scribe's sync: \(expected.subtracting(confirmed).sorted().joined(separator: ", "))")
+                return
+            case .merged:
                 userWords.syncState = .merged
-                Log.importer.notice("Scribe merged the staged user words; removed \(staging.folder.path(percentEncoded: false), privacy: .public)")
+                Log.importer.notice("Scribe merged the staged user words; removed them from \(staging.folder.path(percentEncoded: false), privacy: .public)")
                 emit("User words merged by Scribe's sync")
                 return
+            default:
+                continue
             }
         }
         userWords.syncState = .waiting
         Log.importer.notice("Still waiting for Scribe to sync \(staging.folder.path(percentEncoded: false), privacy: .public)")
         emit("User words still waiting for Scribe's sync")
+    }
+
+    /// What one check says about the staged words of this import, nil while
+    /// they are waiting. `confirmed` gathers the names found merged so far:
+    /// one the manifest no longer lists, gone with nothing left to wait
+    /// for, was lost, not merged.
+    static func syncState(after progress: UserWordsStaging.Progress, expected: Set<String>,
+                          confirmed: inout Set<String>) -> UserWordsOutcome.SyncState? {
+        confirmed.formUnion(progress.merged)
+        let unaccounted = progress.pending.isEmpty ? expected.subtracting(confirmed) : []
+        if !progress.lost.isEmpty || progress.unreadable || !unaccounted.isEmpty {
+            return .lost
+        }
+        return expected.isSubset(of: confirmed) ? .merged : nil
     }
 
     /// Posts one of the running Scribe's notifications. Only for the live directory.
@@ -271,6 +314,8 @@ struct UserWordsOutcome {
         case waiting
         /// Scribe merged them and the staging folder is gone.
         case merged
+        /// One was gone or changed in the sync folder before Scribe merged it.
+        case lost
     }
 
     /// Merged straight into the imported directory, sorted.

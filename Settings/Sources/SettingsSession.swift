@@ -19,6 +19,12 @@ struct DefaultsDraft: Codable, Equatable {
     var original: String?
     var schemas: Schemas?
     var shortcuts: Shortcuts?
+    /// What the file held for each edited page's keys when its edits began.
+    /// Nil for an edited page means not known, in a draft with `hasBases`;
+    /// drafts from before 0.2.8 have no bases at all.
+    var schemasBase: Schemas?
+    var shortcutsBase: Shortcuts?
+    var hasBases: Bool?
 }
 
 struct SettingsFieldDraft: Codable, Equatable {

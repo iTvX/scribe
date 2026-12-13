@@ -66,14 +66,29 @@ struct ImportView: View {
         .fileImporter(isPresented: $isChoosingSource, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.source = url }
         }
-        .confirmationDialog("备份现有配置并导入？", isPresented: $model.isConfirmingBackup, titleVisibility: .visible) {
-            Button("备份并导入", action: model.startImport)
+        .confirmationDialog(confirmationTitle, isPresented: $model.isConfirmingBackup, titleVisibility: .visible) {
+            Button(model.destinationHasContents ? "备份并导入" : "导入", action: model.startImport)
             Button("取消", role: .cancel) {}
         } message: {
-            Text("\(model.destination.displayPath) 中的现有内容会完整移到旁边的备份文件夹。鼠须管的原始配置不会改变。")
+            Text(confirmationMessage)
         }
     }
     private var isFailed: Bool { if case .failed = model.phase { true } else { false } }
+
+    private var confirmationTitle: String {
+        model.destinationHasContents ? "备份现有配置并导入？" : "放弃未保存的修改并导入？"
+    }
+
+    private var confirmationMessage: String {
+        var lines: [String] = []
+        if model.destinationHasContents {
+            lines.append("\(model.destination.displayPath) 中的现有内容会完整移到旁边的备份文件夹。鼠须管的原始配置不会改变。")
+        }
+        if model.confirmationDropsEdits {
+            lines.append("方案、快捷键或外观页还有没保存的修改，导入后会丢掉，各页改为显示导入的配置。要保留它们，请先取消并保存。")
+        }
+        return lines.joined(separator: "\n\n")
+    }
 }
 
 extension URL {

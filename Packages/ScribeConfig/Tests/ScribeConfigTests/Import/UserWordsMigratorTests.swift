@@ -42,7 +42,7 @@ struct UserWordsMigratorTests {
         let exported = migrator.exportSnapshots(report.userDictionaries, from: squirrel, workDirectory: work)
         #expect(exported.failed.isEmpty)
         #expect(exported.snapshots.keys.sorted() == ["scribe_test"])
-        #expect(exported.snapshots["scribe_test"]?.deletingLastPathComponent().lastPathComponent == UserWordsStaging.folderName)
+        #expect(exported.snapshots["scribe_test"]?.deletingLastPathComponent().lastPathComponent == UserWordsMigrator.exportInstallationID)
         #expect(!engine.isRunning)
         let result = migrator.restore(exported.snapshots, into: scribe)
         #expect(result == UserWordsMigrationResult(merged: ["scribe_test"], failed: [:]))
