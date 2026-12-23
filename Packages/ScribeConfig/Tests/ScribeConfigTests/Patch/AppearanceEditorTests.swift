@@ -142,6 +142,69 @@ struct AppearanceEditorTests {
         #expect(editor.edits.isEmpty)
     }
 
+    /// A key the themes leave out, edited before another edit made the copies.
+    @Test func anEditFromBeforeTheCopiesCanStillBeTakenBack() {
+        let path = "appearance/line_spacing"
+        var editor = Self.editor()
+        editor.set(path, to: "9")
+        let edited = editor.row(path)
+        editor.set(Self.fontSize, to: "25")
+        #expect(editor.row(path) == edited)
+        var copies = editor
+        copies.reset(path)
+        #expect(copies.row(path) == Self.editor().row(path))
+        #expect(copies.edits.pending[path] == nil)
+        copies = editor
+        copies.set(path, to: "5")
+        #expect(copies.row(path) == Self.editor().row(path))
+        #expect(copies.edits.pending[path] == nil)
+        copies = editor
+        copies.set(path, to: "11")
+        #expect(copies.appearance.light.lineSpacing == 11)
+        #expect(copies.appearance.dark?.lineSpacing == 11)
+        copies.reset(Self.fontSize)
+        copies.reset(path)
+        expectSame(copies, Self.editor())
+        // Where the schema sets the key, only the copy can show it.
+        editor = Self.editor(schemaStyle: ["line_spacing": "7"])
+        editor.set(Self.fontSize, to: "25")
+        editor.set(path, to: "9")
+        #expect(editor.appearance.light.lineSpacing == 9)
+    }
+
+    /// The light theme is copied for one key and the dark one later for another.
+    @Test func copiesMadeOneAfterTheOtherGoWithTheirOwnEdit() {
+        let squirrel: ConfigNode = [
+            "style": ["color_scheme": "a", "color_scheme_dark": "b"],
+            "preset_color_schemes": [
+                "a": ["name": "甲", "back_color": "0xffffff", "corner_radius": "3"], "b": ["name": "乙", "back_color": "0x000000", "font_point": "20"],
+            ],
+        ]
+        let before = AppearanceEditor(settings: AppearanceSettings(squirrel: squirrel, scribe: [:]))
+        for first in ["appearance/corner_radius", Self.fontSize] {
+            var editor = before
+            editor.set("appearance/corner_radius", to: "9")
+            editor.set(Self.fontSize, to: "30")
+            #expect(editor.newCopies?.originals == ["乙"])
+            #expect(editor.themes.filter(\.isCopy).count == 2)
+            let second = first == Self.fontSize ? "appearance/corner_radius" : Self.fontSize
+            editor.reset(first)
+            // The light copy has the later edit too.
+            #expect(editor.themes.filter(\.isCopy).map(\.copiedFrom) == (first == Self.fontSize ? ["a"] : ["a", "b"]))
+            #expect(!editor.row(first).isEdited)
+            #expect(editor.row(second).isEdited)
+            editor.reset(second)
+            expectSame(editor, before)
+        }
+        // The other way round and back: only the dark theme differs in the end.
+        var editor = Self.editor()
+        editor.set("appearance/layout", to: "stacked")
+        editor.set("appearance/layout", to: "linear")
+        #expect(editor.lightThemeID == "light")
+        #expect(editor.themes.filter(\.isCopy).map(\.copiedFrom) == ["dark"])
+        #expect(editor.appearance.dark?.layout == .linear)
+    }
+
     @Test func aPendingGeneralEditMovesIntoTheCopy() {
         var editor = Self.editor(["appearance": ["theme": "plain", "dark_theme": "plain"]])
         editor.set(Self.fontSize, to: "30")
@@ -541,7 +604,12 @@ extension AppearanceSettingsTests {
             let reloaded = try load()
             #expect(reloaded.appearance == editor.appearance)
             #expect(reloaded.lightThemeID == editor.lightThemeID)
-            for key in keys { #expect(reloaded.row(key).canReset == editor.row(key).canReset, "\(key)") }
+            // An unsaved general edit that shows through a copy can be taken
+            // back; saved, it is the general value that the copy goes back to.
+            let usesCopy = editor.themes.contains { $0.isCopy && [editor.lightThemeID, editor.darkThemeID].contains($0.id) }
+            for key in keys where !(usesCopy && editor.edits.contains(key)) {
+                #expect(reloaded.row(key).canReset == editor.row(key).canReset, "\(key)")
+            }
             editor = reloaded
         }
     }

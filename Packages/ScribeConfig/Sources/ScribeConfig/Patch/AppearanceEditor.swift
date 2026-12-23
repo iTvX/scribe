@@ -54,6 +54,8 @@ public struct AppearanceEditor: Sendable {
     /// tries the dark theme as the light one.
     private var followsLight: Bool
     private let presets: [ThemeInfo]
+    /// The copies made since the last save, as made, by ID.
+    private var madeCopies: [String: ConfigNode] = [:]
     /// What 恢复默认 goes back to, for the copies selected so far.
     private var originals: [String: ConfigNode] = [:]
 
@@ -172,13 +174,18 @@ public struct AppearanceEditor: Sendable {
 
     private func target(of look: AppearanceState.Look, for path: String) -> Target {
         guard let (key, perTheme) = ScribeKeyMap.appearanceKeys[path] else { return .general }
+        let isSetBySchema = settings.schemaStyle?.node(at: key.squirrel) != nil
         if perTheme {
-            if look.origin == .scribe, state.isCopy(look.id) { return .copy(look.id) }
-            if state.ownValue(of: look, for: key, in: settings) != nil {
+            let hasOwnValue = state.ownValue(of: look, for: key, in: settings) != nil
+            if look.origin == .scribe, state.isCopy(look.id) {
+                // An edit from before the copy was made still shows through it.
+                return edits.contains(path) && !hasOwnValue && !isSetBySchema ? .general : .copy(look.id)
+            }
+            if hasOwnValue {
                 return look.isForced ? .locked(.schemaChoosesTheme) : .newCopy(originalID(of: look))
             }
         }
-        return settings.schemaStyle?.node(at: key.squirrel) == nil ? .general : .locked(.schemaSetsKey)
+        return isSetBySchema ? .locked(.schemaSetsKey) : .general
     }
 
     /// What a copy for a look is made from: its theme, or only the dark
@@ -200,9 +207,13 @@ public struct AppearanceEditor: Sendable {
         return nil
     }
 
-    /// Whether every look that an edit at `target` is for shows the value.
-    private func isShown(_ value: ConfigNode, _ key: ScribeKeyMap.StyleKey, at target: Target, for path: String) -> Bool {
-        state.looks.allSatisfy { self.target(of: $0, for: path) != target || $0.theme.shows(value, for: key) }
+    /// The looks that an edit at `target` is for, as indices.
+    private func looks(at target: Target, for path: String) -> [Int] {
+        state.looks.indices.filter { self.target(of: state.looks[$0], for: path) == target }
+    }
+
+    private func isShown(_ value: ConfigNode, _ key: ScribeKeyMap.StyleKey, in looks: [Int]) -> Bool {
+        looks.allSatisfy { state.looks[$0].theme.shows(value, for: key) }
     }
 
     // MARK: - Editing
@@ -220,24 +231,24 @@ public struct AppearanceEditor: Sendable {
         guard Self.lock(in: targets) == nil else { return }
         // A theme that shows the value already needs no copy.
         let originals = targets.compactMap { target -> String? in
-            guard case .newCopy(let id) = target, !isShown(value, key, at: target, for: path) else { return nil }
+            guard case .newCopy(let id) = target, !isShown(value, key, in: looks(at: target, for: path)) else { return nil }
             return id
         }
         if !originals.isEmpty { makeCopies(of: originals, movingEditOf: path) }
-        for target in self.targets(for: path) {
+        for (target, looks) in self.targets(for: path).map({ ($0, looks(at: $0, for: path)) }) {
             switch target {
             case .general:
                 // Back at what it is without an edit, there is none.
                 edits.drop(path)
                 refresh()
-                if !isShown(value, key, at: target, for: path) {
+                if !isShown(value, key, in: looks) {
                     edits.stage(path, value)
                     refresh()
                 }
             case .copy(let id):
                 let saved = settings.scribe.node(at: "themes/\(id)") ?? self.originals[id]
                 stageCopy(id, taking(key, from: saved, in: copy(id)))
-                if !isShown(value, key, at: target, for: path) {
+                if !isShown(value, key, in: looks) {
                     stageCopy(id, Self.places(of: key, in: copy(id)).reduce(copy(id)) { $0.setting($1, to: value) })
                 }
             case .newCopy, .locked:
@@ -292,6 +303,10 @@ public struct AppearanceEditor: Sendable {
         newCopies = nil
         guard let id, id != state.lightID else { return followLightTheme() }
         followsLight = false
+        stageDarkTheme(id)
+    }
+
+    private mutating func stageDarkTheme(_ id: String) {
         edits.drop(Self.darkThemePath)
         refresh()
         if state.darkID != id {
@@ -412,6 +427,7 @@ public struct AppearanceEditor: Sendable {
                 .setting(ThemeCopy.markKey, to: "true")
                 .setting(ThemeCopy.sourceKey, to: .scalar(id))
             copies.untouched[copyID] = node
+            madeCopies[copyID] = node
             edits.stage("themes/\(copyID)", node)
             refresh()
             if isLight { stageTheme(copyID) }
@@ -439,11 +455,21 @@ public struct AppearanceEditor: Sendable {
         refresh()
     }
 
-    /// Going back to the original value leaves copies nobody needs.
+    /// Going back to the original values leaves copies nobody needs. The
+    /// latest ones go together, so that `undoCopies` works until then.
     private mutating func dropUntouchedCopies() {
-        guard let copies = newCopies, copies.untouched.allSatisfy({ copy($0.key) == $0.value }) else { return }
-        for id in copies.untouched.keys { edits.drop("themes/\(id)") }
-        for path in [Self.themePath, Self.darkThemePath] + copies.moved { edits.restore(path, from: copies.before) }
+        let latest = newCopies?.untouched ?? [:]
+        let dropsLatest = latest.allSatisfy { copy($0.key) == $0.value }
+        for (id, made) in madeCopies where copy(id) == made && (dropsLatest || latest[id] == nil) {
+            guard let source = made.string(at: ThemeCopy.sourceKey) else { continue }
+            edits.drop("themes/\(id)")
+            refresh()
+            if state.lightID == id { stageTheme(source) }
+            guard state.darkID == id else { continue }
+            if followsLight { followLightTheme() } else { stageDarkTheme(source) }
+        }
+        guard dropsLatest, let copies = newCopies else { return }
+        for path in copies.moved { edits.restore(path, from: copies.before) }
         newCopies = nil
         refresh()
     }
