@@ -11,6 +11,8 @@ struct SnapshotCases: Decodable {
         /// A file in configs/ to start from instead of `style` and
         /// `schemes`.
         var config: String?
+        /// A theme of SharedSupport/scribe.yaml, chosen over `config`.
+        var theme: String?
         var scheme: String?
         var style: [String: String]?
         var colors: [String: String]?
@@ -106,7 +108,17 @@ struct SnapshotCases: Decodable {
         for (key, value) in testCase.style ?? [:] {
             values["style/\(key)"] = value
         }
-        return Appearance(squirrel: SnapshotConfigs.node(from: values)).theme(isDark: testCase.dark ?? false)
+        let squirrel = SnapshotConfigs.node(from: values)
+        let appearance = testCase.theme.map { Appearance(squirrel: squirrel, scribe: Self.scribeConfig(choosing: $0)) }
+        return (appearance ?? Appearance(squirrel: squirrel)).theme(isDark: testCase.dark ?? false)
+    }
+
+    /// SharedSupport/scribe.yaml with `theme` chosen, as scribe.custom.yaml
+    /// would.
+    static func scribeConfig(choosing theme: String) -> ConfigNode {
+        var values = (try? SnapshotConfigs.load("scribe")) ?? [:]
+        values["appearance/theme"] = theme
+        return SnapshotConfigs.node(from: values)
     }
 
     func content(for testCase: Case) -> PanelContent {

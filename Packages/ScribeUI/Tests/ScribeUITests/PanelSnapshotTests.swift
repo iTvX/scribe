@@ -57,4 +57,11 @@ struct SnapshotCase: Sendable, CustomTestStringConvertible {
     func emoji(_ snapshot: SnapshotCase) {
         Snapshot.check(snapshot.render(), suite: snapshot.suite, name: snapshot.name)
     }
+
+    /// The themes of SharedSupport/scribe.yaml. The renderer leaves out the
+    /// glass behind them, so the images are translucent.
+    @Test(.enabled(if: Snapshot.hasScribeOnlyBaselines), arguments: SnapshotCases.scribeOnly.cases(in: "themes"))
+    func theme(_ snapshot: SnapshotCase) {
+        Snapshot.check(snapshot.render(), suite: snapshot.suite, name: snapshot.name)
+    }
 }
