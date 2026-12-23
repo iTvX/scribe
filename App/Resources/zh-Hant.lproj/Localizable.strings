@@ -11,6 +11,7 @@
 "deploy_failure" = "部署出錯，請查看日誌。";
 "ignored_files" = "有設定沒有生效";
 "ignored_files_detail" = "%@ 有語法錯誤，整個檔案沒有生效。";
+"ignored_files_short" = "%1$@ 等 %2$@ 個檔案有語法錯誤，都沒有生效。";
 "ignored_file_tab" = "%1$@ 第 %2$@ 行用了 Tab 縮排。";
 "ignored_file_in_trash" = "%@ 已移到 trash 檔案夾。";
 "name_separator" = "、";

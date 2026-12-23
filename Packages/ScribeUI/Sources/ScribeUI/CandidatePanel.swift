@@ -25,7 +25,7 @@ public final class CandidatePanel {
     public var appearance = Appearance(light: Theme(), dark: nil)
     public private(set) var isVisible = false
 
-    /// How long a status message stays up.
+    /// How long a short status message stays up, such as a mode or a schema.
     var statusDuration: Duration = .seconds(1.2)
     /// The system colours for an appearance; tests pass fixed ones.
     var palette: (NSAppearance) -> SystemPalette = { SystemPalette(resolvingIn: $0) }
@@ -98,12 +98,18 @@ public final class CandidatePanel {
         self.caretRect = caretRect
         highlightedIndex = -1
         display(highlighting: -1)
-        statusTask = Task { [weak self, statusDuration] in
-            try? await Task.sleep(for: statusDuration)
+        let duration = duration(ofStatus: message)
+        statusTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.statusTask = nil
             self?.hide()
         }
+    }
+
+    /// A sentence, such as one about a broken file, takes time to read.
+    func duration(ofStatus message: String) -> Duration {
+        min(statusDuration + .milliseconds(100) * max(0, message.count - 10), .seconds(6))
     }
 
     public func hide() {

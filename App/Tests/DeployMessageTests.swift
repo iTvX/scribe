@@ -23,6 +23,7 @@ import Testing
         + [.ignoredFiles([
             .init(file: BrokenConfigFile(name: "a.custom.yaml", tabLine: 3), isInTrash: false),
             .init(file: BrokenConfigFile(name: "default.yaml"), isInTrash: true),
+            .init(file: BrokenConfigFile(name: "b.custom.yaml"), isInTrash: false),
         ])]
 
     @Test func deployEventsHaveMessages() {
@@ -78,6 +79,23 @@ import Testing
             Nothing in default.yaml, default.custom.yaml took effect, because of a syntax error. \
             Line 3 of default.custom.yaml is indented with a tab. default.yaml is now in the trash folder.
             """)
+    }
+
+    /// The line near the caret has no room for more; the notification has.
+    @Test func theLineNearTheCaretNamesTwoFiles() throws {
+        func message(_ names: String...) -> DeployMessage {
+            .ignoredFiles(names.map { .init(file: BrokenConfigFile(name: "\($0).custom.yaml"), isInTrash: false) })
+        }
+        #expect(try Self.texts(message("default", "scribe"), in: "zh-Hans").notice
+            == "default.custom.yaml、scribe.custom.yaml 有语法错误，整个文件没有生效。")
+        let five = message("default", "squirrel", "scribe", "luna_pinyin", "stroke")
+        #expect(try Self.texts(five, in: "zh-Hans").notice == "default.custom.yaml、squirrel.custom.yaml 等 5 个文件有语法错误，都没有生效。")
+        #expect(try Self.texts(five, in: "zh-Hant").notice == "default.custom.yaml、squirrel.custom.yaml 等 5 個檔案有語法錯誤，都沒有生效。")
+        #expect(try Self.texts(five, in: "en").notice
+            == "Nothing in 5 files (default.custom.yaml, squirrel.custom.yaml, …) took effect, because of a syntax error.")
+        for language in Self.languages {
+            #expect(try #require(Self.texts(five, in: language).detail).contains("stroke.custom.yaml"))
+        }
     }
 
     @Test func aFullDiskSaysWhatIsSafeAndWhatToDo() throws {

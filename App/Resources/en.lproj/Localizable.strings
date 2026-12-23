@@ -11,6 +11,7 @@
 "deploy_failure" = "Deploying failed. See the logs.";
 "ignored_files" = "Part of your configuration was ignored";
 "ignored_files_detail" = "Nothing in %@ took effect, because of a syntax error.";
+"ignored_files_short" = "Nothing in %2$@ files (%1$@, …) took effect, because of a syntax error.";
 "ignored_file_tab" = " Line %2$@ of %1$@ is indented with a tab.";
 "ignored_file_in_trash" = " %@ is now in the trash folder.";
 "name_separator" = ", ";

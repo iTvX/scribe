@@ -89,13 +89,20 @@ enum DeployMessage: Equatable {
     func notice(_ localized: (String) -> String) -> String? {
         switch self {
         case .start, .success, .failure: nil
+        // One line has no room for more names.
+        case .ignoredFiles(let files) where files.count > 2:
+            String(format: localized("ignored_files_short"), names(files.prefix(2), localized), String(files.count))
         case .ignoredFiles(let files): ignored(files, localized)
         case .diskFull, .syncFailure: summary(localized)
         }
     }
 
     private func ignored(_ files: [IgnoredFile], _ localized: (String) -> String) -> String {
-        String(format: localized("ignored_files_detail"), files.map(\.file.name).joined(separator: localized("name_separator")))
+        String(format: localized("ignored_files_detail"), names(files[...], localized))
+    }
+
+    private func names(_ files: ArraySlice<IgnoredFile>, _ localized: (String) -> String) -> String {
+        files.map(\.file.name).joined(separator: localized("name_separator"))
     }
 
     /// Each message replaces the one before.
