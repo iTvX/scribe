@@ -1,4 +1,5 @@
 import Foundation
+import RimeKit
 import ScribeConfig
 import Testing
 
@@ -169,6 +170,25 @@ extension RecoveryTests {
         #expect(fixture.told == [
             .start, .ignoredFiles([.init(file: BrokenConfigFile(name: "default.yaml"), isInTrash: true)]), .start, .success,
         ])
+    }
+
+    /// librime keeps its open configs in a map without a lock, so nothing here
+    /// may read one while the next deploy runs; `withConfig` stops a debug
+    /// build that does.
+    @Test func configsAreReadBeforeAWaitingDeployStarts() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        // The first deploy has something new to apply.
+        try fixture.write("patch:\n  chord_duration: 0.25\n", to: "scribe.custom.yaml")
+        try FileManager.default.removeItem(at: fixture.user.appending(path: "build"))
+        fixture.service.request(.reload)
+        fixture.service.request(.reload)
+        await fixture.wait { fixture.told.count == 4 }
+        #expect(fixture.told == [.start, .success, .start, .success])
+        #expect(a.adapter.configuration.chordDuration == 0.25)
     }
 
     /// A changed report_as_squirrel restarts librime, which deploys again if

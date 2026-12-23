@@ -171,12 +171,13 @@ final class RimeService {
             }
             let task = notification.value == "start" || underway.isEmpty ? nil : underway.removeFirst()
             report(notification.value, of: task)
-            resumeMaintenance()
             if notification.value != "start" {
                 updateIdentity(after: task?.check)
                 // Schemas, and their styles, are deployed now.
                 loadAppearance()
             }
+            // Last: librime's configs must not be read while it deploys.
+            resumeMaintenance()
         case "option", "schema", "property":
             announce(notification)
         default:
@@ -413,7 +414,7 @@ final class RimeService {
     /// for the next launch and librime starts again now; clients start new
     /// sessions on their next keys.
     private func updateIdentity(after check: DeployCheck?) {
-        guard let compatibility = ScribeCompatibility.load(from: engine) else { return }
+        guard !engine.isInMaintenance, let compatibility = ScribeCompatibility.load(from: engine) else { return }
         let identity = DistributionIdentity(compatibility)
         // Without room to start again, the next deploy sees to it.
         guard identity != self.identity, hasRoom(for: .run) else { return }

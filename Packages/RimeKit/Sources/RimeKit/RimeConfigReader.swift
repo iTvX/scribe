@@ -76,7 +76,14 @@ extension LibrimeEngine {
     /// Opens a config, runs `body` with it and closes it. Returns nil if the
     /// config cannot be opened. librime opens a deployed config or schema that
     /// has no file as an empty config, but not while the engine is stopped.
+    ///
+    /// Not for deployed configs and schemas while librime deploys: it keeps
+    /// the open ones in a map without a lock, which its maintenance thread
+    /// uses too, so that can crash.
     public func withConfig<T>(_ origin: RimeConfigOrigin, _ body: (RimeConfigReader) throws -> T) rethrows -> T? {
+        if case .yaml = origin {} else {
+            assert(!isInMaintenance, "Reading \(origin) while librime deploys")
+        }
         let config = UnsafeMutablePointer<RimeConfig>.allocate(capacity: 1)
         config.initialize(to: RimeConfig())
         defer {
