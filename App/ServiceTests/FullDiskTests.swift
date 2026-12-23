@@ -396,6 +396,75 @@ extension RecoveryTests {
         #expect((try? FileManager.default.contentsOfDirectory(atPath: sync.path))?.isEmpty == false)
     }
 
+    /// Whatever waits behind a deploy would start librime again, and the Mac
+    /// may end Scribe in the middle of it.
+    @Test(arguments: [MaintenanceQueue.Task.reload, .sync])
+    func whatWaitsBehindADeployDoesNotStartLibrimeDuringALogout(task: MaintenanceQueue.Task) async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.service.request(.reload)
+        fixture.service.request(task)
+        fixture.service.finalizeForPowerOff()
+        await fixture.settle()
+        #expect(!fixture.engine.isRunning)
+        #expect(fixture.told == [.start, .success])
+
+        // It goes on once the logout turns out to be cancelled.
+        fixture.type("n", into: a)
+        await fixture.wait { fixture.told.count == 4 }
+        #expect(fixture.told == [.start, .success, .start, .success])
+        fixture.type("n", into: a)
+        #expect(fixture.panel.visible)
+    }
+
+    /// The other task then goes first, which needs librime.
+    @Test func aRedeployAfterACancelledLogoutDoesNotSkipWhatWaits() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        fixture.service.request(.reload)
+        fixture.service.request(.sync)
+        fixture.service.finalizeForPowerOff()
+        await fixture.settle()
+        fixture.service.request(.reload)
+        await fixture.wait { fixture.told.count == 6 }
+        #expect(!fixture.told.contains(.syncFailure))
+        #expect(fixture.told.filter { $0 == .success }.count == 3)
+    }
+
+    /// The deploy ends while librime is closed for a logout that is then
+    /// cancelled. Its themes and settings still apply, and so does the
+    /// system's appearance.
+    @Test func aDeployThatEndsDuringACancelledLogoutIsApplied() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_dark")
+        fixture.activate(a)
+        try fixture.write("patch:\n  chord_duration: 0.25\n", to: "scribe.custom.yaml")
+        fixture.service.request(.reload)
+        fixture.service.finalizeForPowerOff()
+        await fixture.settle()
+        #expect(!fixture.engine.isRunning)
+        fixture.dark = true
+        fixture.service.systemAppearanceChanged()
+
+        fixture.type("n", into: a)
+        #expect(fixture.engine.isRunning)
+        #expect(a.adapter.configuration.chordDuration == 0.25)
+        let b = try fixture.makeClient(schema: "scribe_dark")
+        fixture.activate(b)
+        fixture.type("n", into: b)
+        #expect(!b.adapter.configuration.presentation.inlinePreedit)
+        #expect(b.text.marked.text == "　")
+        fixture.dark = false
+        fixture.service.systemAppearanceChanged()
+        #expect(b.text.marked.text == "n")
+    }
+
     /// Nothing needs librime between the two, so the second finds it closed.
     @Test func twoCancelledLogoutsInARowStillStartItAgain() async throws {
         let fixture = try SessionFixture()

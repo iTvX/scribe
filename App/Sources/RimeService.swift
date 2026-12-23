@@ -366,7 +366,8 @@ final class RimeService {
     /// A deploy invalidates all cached themes. Each retained session keeps
     /// its own schema's configuration; only the focused one owns the window.
     func loadAppearance() {
-        guard !engine.isInMaintenance else { return }
+        // Without librime there is nothing to read; what was read stays.
+        guard engine.isRunning, !engine.isInMaintenance else { return }
         settings = ScribeSettings.load(from: engine)
         appearances.removeAll()
         schemaKeys.removeAll()
@@ -384,7 +385,7 @@ final class RimeService {
 
     private func appearance(for schemaID: String) -> Appearance? {
         if let appearance = appearances[schemaID] { return appearance }
-        guard !engine.isInMaintenance, let appearance = Appearance.load(from: engine, schemaID: schemaID) else { return nil }
+        guard engine.isRunning, !engine.isInMaintenance, let appearance = Appearance.load(from: engine, schemaID: schemaID) else { return nil }
         appearances[schemaID] = appearance
         schemaKeys[schemaID] = SessionConfiguration.schemaKeys(of: schemaID, in: engine)
         return appearance
@@ -414,7 +415,7 @@ final class RimeService {
     /// for the next launch and librime starts again now; clients start new
     /// sessions on their next keys.
     private func updateIdentity(after check: DeployCheck?) {
-        guard !engine.isInMaintenance, let compatibility = ScribeCompatibility.load(from: engine) else { return }
+        guard engine.isRunning, !engine.isInMaintenance, let compatibility = ScribeCompatibility.load(from: engine) else { return }
         let identity = DistributionIdentity(compatibility)
         // Without room to start again, the next deploy sees to it.
         guard identity != self.identity, hasRoom(for: .run) else { return }
@@ -443,7 +444,8 @@ final class RimeService {
     }
 
     /// librime was stopped for a logout or shutdown that another app then
-    /// cancelled; it starts again with the next key or activation.
+    /// cancelled; it starts again with the next key or activation. Until then
+    /// the queue waits too: the Mac may end Scribe at any moment.
     private var stoppedForPowerOff = false
 
     /// Logging out or shutting down: close librime now, so the user
@@ -465,6 +467,10 @@ final class RimeService {
         Log.app.notice("Starting librime again after a cancelled logout")
         // No deploy: nothing changed, and keys would go unconverted while it ran.
         startEngine(deploying: false)
+        // What a deploy that ended in between has changed.
+        updateIdentity(after: nil)
+        loadAppearance()
+        resumeMaintenance()
     }
 
     private func observeServerNotifications() {
@@ -653,8 +659,8 @@ final class RimeService {
         case .sync: "sync"
         }
         Log.app.notice("Requested \(name, privacy: .public)")
-        // A reload starts librime itself.
-        if task != .reload {
+        // A reload starts librime itself, unless something else goes first.
+        if task != .reload || !maintenance.pending.isEmpty {
             restartAfterCancelledPowerOff()
             startIfPostponed()
         }
@@ -663,8 +669,8 @@ final class RimeService {
     }
 
     private func resumeMaintenance() {
-        maintenance.resume()
-        if maintenance.pending.isEmpty {
+        if !stoppedForPowerOff { maintenance.resume() }
+        if maintenance.pending.isEmpty || stoppedForPowerOff {
             maintenanceTimer?.invalidate()
             maintenanceTimer = nil
         } else if maintenanceTimer == nil {
