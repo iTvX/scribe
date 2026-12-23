@@ -106,7 +106,7 @@ patch:
 | `appearance/mutual_exclusive` | `style/mutual_exclusive` | 是 / 否 | 半透明的颜色不互相叠加 |
 | `appearance/show_paging` | `style/show_paging` | 是 / 否 | 显示翻页箭头 |
 | `appearance/candidate_format` | `style/candidate_format` | 文字 | 一个候选怎么排，用 `[label]`、`[candidate]`、`[comment]`；鼠须管旧写法 `%c`、`%@` 也认 |
-| `appearance/font/face`、`appearance/font/size` | `style/font_face`、`style/font_point` | 字体名、点数 | 候选的字体 |
+| `appearance/font/face`、`appearance/font/size` | `style/font_face`、`style/font_point` | 字体名、点数 | 候选的字体；可以写几个，用逗号隔开，没有安装的跳过 |
 | `appearance/label_font/face`、`…/size` | `style/label_font_face`、`style/label_font_point` | 字体名、点数 | 序号的字体 |
 | `appearance/comment_font/face`、`…/size` | `style/comment_font_face`、`style/comment_font_point` | 字体名、点数 | 注释的字体 |
 | `appearance/preedit_font/face`、`…/size` | `style/preedit_font_face`、`style/preedit_font_point` | 字体名、点数 | 候选窗里输入码的字体 |
