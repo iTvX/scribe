@@ -91,17 +91,17 @@ struct ShippedThemeConfigTests {
     /// shipped theme takes its place. Setting it again needs no personal copy.
     @Test(arguments: ids)
     func anotherThemesChoicesAreSetAgain(_ id: String) throws {
-        let settings = AppearanceSettings(squirrel: maxSample, scribe: scribe)
-        #expect(settings.appearance().light.layout == .linear)
-        var pending: [String: ConfigNode?] = ["appearance/theme": .scalar(id)]
-        #expect(settings.appearance(with: pending).light.layout == .stacked)
+        var editor = AppearanceEditor(settings: AppearanceSettings(squirrel: maxSample, scribe: scribe))
+        #expect(editor.appearance.light.layout == .linear)
+        editor.selectTheme(id)
+        editor.selectDarkTheme(nil)
+        #expect(editor.appearance.light.layout == .stacked)
         for (path, value) in ["appearance/layout": "linear", "appearance/font/size": "20"] {
-            #expect(settings.editableStylePaths(for: path, with: pending) == [path])
-            #expect(settings.themesSetting(path, with: pending).isEmpty)
-            pending[path] = .scalar(value)
+            #expect(editor.row(path).copiesFirst.isEmpty)
+            editor.set(path, to: .scalar(value))
         }
-        let edited = settings.appearance(with: pending)
-        for theme in [edited.light, try #require(edited.dark)] {
+        #expect(editor.newCopies == nil)
+        for theme in [editor.appearance.light, try #require(editor.appearance.dark)] {
             #expect(theme.layout == .linear)
             #expect(theme.candidateFont.pointSize == 20)
         }
@@ -172,41 +172,47 @@ struct ShippedThemeConfigTests {
         #expect(!FileManager.default.fileExists(atPath: directories.user.appending(path: "trash").path(percentEncoded: false)))
     }
 
-    /// Choosing a theme in Scribe's settings, then changing it, which makes
-    /// personal copies of both palettes.
+    /// Choosing a theme in Scribe's settings, then changing something it sets,
+    /// which makes one copy with both palettes.
     @Test(arguments: ids)
-    func personalCopies(_ id: String) throws {
+    func copies(_ id: String) throws {
         let directories = try Directories()
         defer { directories.remove() }
-        func load() throws -> AppearanceSettings {
-            try AppearanceSettings.load(userDirectory: directories.user, sharedDirectory: directories.shared, schemaID: nil)
+        func load() throws -> AppearanceEditor {
+            AppearanceEditor(settings: try AppearanceSettings.load(
+                userDirectory: directories.user, sharedDirectory: directories.shared, schemaID: nil))
         }
-        func save(_ edits: AppearanceEdits, over loaded: AppearanceSettings) throws {
+        func save(_ editor: AppearanceEditor) throws {
             _ = try CustomPatchWriter(userDirectory: directories.user, sharedDirectory: directories.shared)
-                .save("scribe", changes: edits.changes, expectedOriginal: loaded.customText)
+                .save("scribe", changes: editor.changesToSave.changes, expectedOriginal: editor.settings.customText)
         }
 
-        let plain = try load()
-        var choice = AppearanceEdits()
-        choice.set("appearance/theme", to: .scalar(id), loaded: plain)
-        try save(choice, over: plain)
+        var editor = try load()
+        editor.selectTheme(id)
+        try save(editor)
         let chosen = try load()
-        #expect(chosen.appearance() == plain.appearance(with: choice.pending))
-        #expect(chosen.appearance().dark?.colorSchemeID == "\(id):dark")
+        #expect(chosen.appearance == editor.appearance)
+        #expect(chosen.appearance.dark?.colorSchemeID == "\(id):dark")
 
-        var edits = AppearanceEdits()
-        for case .set(let path, let value) in chosen.personalThemeChanges() {
-            edits.set(path, to: value, loaded: chosen)
-        }
-        try save(edits, over: chosen)
+        editor = chosen
+        editor.set("appearance/corner_radius", to: "3")
+        #expect(editor.newCopies?.originals == [Self.names[id]!])
+        try save(editor)
         let copied = try load()
-        #expect(copied.appearance().light.colorSchemeID == "scribe_personal_light")
-        #expect(copied.appearance().dark?.colorSchemeID == "scribe_personal_dark")
-        #expect(copied.scribe.string(at: "themes/scribe_personal_light/name") == "我的浅色 · \(Self.names[id]!)")
-        #expect(copied.diagnostics.isEmpty)
-        #expect(withoutID(copied.appearance().light) == withoutID(chosen.appearance().light))
-        #expect(try withoutID(#require(copied.appearance().dark)) == withoutID(#require(chosen.appearance().dark)))
-        #expect(copied.scribe.node(at: "themes/\(id)") == scribe.node(at: "themes/\(id)"))
+        #expect(copied.appearance == editor.appearance)
+        #expect(copied.darkThemeID == nil)
+        let copy = try #require(copied.themes.first { $0.id == copied.lightThemeID })
+        #expect(copy.name == "\(Self.names[id]!)（自定义）")
+        #expect(copy.copiedFrom == id && copy.hasDark)
+        #expect(copied.settings.diagnostics.isEmpty)
+        for (new, old) in [(copied.appearance.light, chosen.appearance.light),
+                           (try #require(copied.appearance.dark), try #require(chosen.appearance.dark))] {
+            var expected = withoutID(old)
+            #expect(expected.cornerRadius != 3)
+            expected.cornerRadius = 3
+            #expect(withoutID(new) == expected)
+        }
+        #expect(copied.settings.scribe.node(at: "themes/\(id)") == scribe.node(at: "themes/\(id)"))
         #expect(!engine.isRunning)
     }
 
