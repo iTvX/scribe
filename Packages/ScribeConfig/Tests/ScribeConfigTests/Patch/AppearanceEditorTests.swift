@@ -562,6 +562,14 @@ struct AppearanceEditorTests {
             editor.selectTheme("light")
             editor.set(Self.fontSize, to: "25")
             #expect(editor.lightThemeID == "light_custom" && editor.darkThemeID == "light_custom")
+            // Without the copy its original is the one for both. In a file this
+            // is only clear where squirrel.yaml has no dark theme.
+            var copied = [editor]
+            if style.string(at: "color_scheme_dark") == nil { copied.append(open(editor.edits.pending.compactMapValues(\.self))) }
+            for var editor in copied {
+                editor.deleteCopy("light_custom")
+                #expect(editor.lightThemeID == "light" && editor.darkThemeID == "light")
+            }
             editor.reset(Self.fontSize)
             #expect(editor.edits.isEmpty && editor.darkThemeID == "light")
             // Following is still there to choose.

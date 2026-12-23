@@ -532,11 +532,18 @@ public struct AppearanceEditor: Sendable {
         if isDark {
             edits.reset(Self.darkThemePath, loaded: settings)
             refresh()
-            if let source, state.darkID != source { selectDarkTheme(source) }
+            // Not named, the original would only be followed.
+            if let source, state.darkID != source || isLight && state.followsLight {
+                followsLight = false
+                stageDarkTheme(source)
+            }
             if state.darkID == id { followLightTheme() }
         }
-        // Copies of both palettes of one theme are that one theme again.
-        if state.followsLight { followLightTheme() }
+        // Copies of both palettes of one theme are that one theme again. One
+        // copy for both was chosen for dark mode, and so is its original.
+        if !hasChosenDark, !(isLight && isDark), state.followsLight || state.namesDark && state.darkID == state.lightID {
+            followLightTheme()
+        }
     }
 
     // MARK: - Saving
