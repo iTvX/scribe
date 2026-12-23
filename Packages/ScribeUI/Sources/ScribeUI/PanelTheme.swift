@@ -124,6 +124,10 @@ struct PanelTheme {
 
     /// Width of the strip left of the panel that holds the paging arrows.
     var pagingOffset: CGFloat {
+        Self.pagingOffset(showPaging: showPaging, labelPointSize: labelPointSize)
+    }
+
+    static func pagingOffset(showPaging: Bool, labelPointSize: CGFloat) -> CGFloat {
         showPaging ? labelPointSize * 1.5 : 0
     }
 

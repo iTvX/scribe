@@ -22,6 +22,12 @@ public enum CandidatePreview {
         PanelTheme.font(ThemeFont(faces: [face])) != nil
     }
 
+    /// How much of the picture's leading edge, or of its top with vertical
+    /// text, is the room for the paging arrows next to the window itself.
+    public nonisolated static func pagingStrip(of theme: Theme) -> CGFloat {
+        PanelTheme.pagingOffset(showPaging: theme.showPaging, labelPointSize: theme.labelFont.pointSize ?? NSFont.systemFontSize)
+    }
+
     private static func render(_ content: PanelContent, theme: Theme, isDark: Bool, scale: CGFloat) -> NSImage? {
         guard scale.isFinite, scale > 0 else { return nil }
         let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)!

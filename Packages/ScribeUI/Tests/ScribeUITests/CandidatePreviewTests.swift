@@ -34,6 +34,15 @@ import Testing
         #expect(CandidatePreview.render(status: "", theme: Theme(), isDark: false) == nil)
     }
 
+    @Test func thePagingStripIsPartOfThePicture() throws {
+        var theme = Fixtures.wechatLight
+        #expect(CandidatePreview.pagingStrip(of: theme) == 0)
+        let without = try #require(CandidatePreview.render(Fixtures.pinyinPage, theme: theme, isDark: false))
+        theme.showPaging = true
+        let with = try #require(CandidatePreview.render(Fixtures.pinyinPage, theme: theme, isDark: false))
+        #expect(abs(with.size.width - without.size.width - CandidatePreview.pagingStrip(of: theme)) < 1)
+    }
+
     @Test func saysWhichFontNamesTheWindowFinds() {
         func finds(_ name: String) -> [Bool] { FontFace.list(squirrel: name).map(CandidatePreview.findsFont) }
         #expect(finds("PingFang SC, PingFangSC-Regular,Helvetica-Bold") == [true, true, true])
