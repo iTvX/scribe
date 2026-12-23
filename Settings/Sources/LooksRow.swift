@@ -81,6 +81,34 @@ struct LooksField: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// The values of a `choice` and what they are called.
+    var options: [(title: String, value: String)] {
+        switch path {
+        case "appearance/layout": [("横向", "linear"), ("纵向", "stacked")]
+        case "appearance/orientation": [("横写", "horizontal"), ("竖写", "vertical")]
+        case "appearance/status_message": [("完整", "long"), ("简短", "short"), ("混合", "mix")]
+        default: []
+        }
+    }
+
+    /// A value from the config in the words of the page, for a row that says
+    /// what dark mode has.
+    func words(for value: String) -> String {
+        switch kind {
+        case .choice: options.first { $0.value == value }?.title ?? value
+        case .flag: value == "true" ? "开" : "关"
+        case .number(0...1): Self.percent(value)
+        case .number: text(for: value)
+        case .fonts: value.isEmpty ? "系统字体" : value
+        case .candidateFormat: FormatMenu.preset(for: value)?.title ?? "自定义"
+        }
+    }
+
+    /// 0.85 as 85%.
+    static func percent(_ value: String) -> String {
+        "\(Int(((Double(value) ?? 1) * 100).rounded()))%"
+    }
+
     /// Whether a config value, not typed text, is one to write.
     func accepts(_ value: String) -> Bool {
         switch kind {

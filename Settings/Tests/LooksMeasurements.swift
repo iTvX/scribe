@@ -19,7 +19,7 @@ struct LooksMeasurements {
         print("MEASURE " + name + String(format: ": median %.2f ms, best %.2f, worst %.2f, n=%d", sorted[sorted.count / 2], sorted[0], sorted.last!, sorted.count))
     }
 
-    /// Everything LooksView's body reads after an edit, as often as it reads it.
+    /// Everything the page's views read after an edit, at least as often as they read it.
     static func readPage(_ model: LooksModel) {
         _ = model.preview
         for path in LooksField.all.map(\.path) + [LooksModel.themePath, LooksModel.darkThemePath] {
@@ -56,6 +56,44 @@ struct LooksMeasurements {
         let ids = fixture.model().themes.map(\.id)
         let times = (0..<10).map { _ in Self.milliseconds { for id in ids { _ = gallery.appearance(of: id) } } }
         Self.report("thumbnails \(sample.rawValue), \(ids.count) themes", times)
+    }
+
+    /// From a click on 外观 until its first frame, and until every tile that
+    /// shows has its picture.
+    @Test(arguments: LooksSample.allCases) func opening(_ sample: LooksSample) async throws {
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        _ = NSApplication.shared
+        let fixture = try LooksFixture(sample)
+        var frames: [Double] = [], longest: [Double] = [], all: [Double] = []
+        for _ in 0..<8 {
+            let model = fixture.model()
+            let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 832, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let start = ContinuousClock.now
+            func passed(since time: ContinuousClock.Instant) -> Double { (ContinuousClock.now - time) / .milliseconds(1) }
+            let view = NSHostingView(rootView: LooksView(model: model))
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            CATransaction.flush()
+            frames.append(passed(since: start))
+            var last = ContinuousClock.now, gap = 0.0
+            let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            // The last tile of the first rows is drawn last.
+            let tiles = ThemeTiles.all(model.themes, shipped: model.settings?.shippedThemeIDs ?? [], isDark: isDark, selected: isDark ? ThemeTile.followID : model.lightThemeID)
+            while tiles.prefix(8).contains(where: { model.themePictures.picture(of: $0.id, isDark: isDark).image == nil }), passed(since: start) < 3000 {
+                try await Task.sleep(for: .milliseconds(1))
+                view.layoutSubtreeIfNeeded()
+                gap = max(gap, passed(since: last))
+                last = .now
+            }
+            all.append(passed(since: start))
+            longest.append(gap)
+            window.contentView = nil
+            window.close()
+        }
+        Self.report("opening \(sample.rawValue), first frame", frames)
+        Self.report("opening \(sample.rawValue), every tile", all)
+        Self.report("opening \(sample.rawValue), longest wait of the main thread after that", longest)
     }
 
     @Test(arguments: LooksSample.allCases) func page(_ sample: LooksSample) throws {

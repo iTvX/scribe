@@ -38,7 +38,7 @@ struct SettingsView: View {
                     if !session.legacyPIDs.isEmpty { Button("查看旧窗口", action: updates.showLegacy) }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 12).background(SettingsStyle.card)
-                .overlay(alignment: .bottom) { Rectangle().fill(SettingsStyle.line).frame(height: 1) }
+                .overlay(alignment: .bottom) { SettingsHairline() }
             }
             content.disabled(session.isFrozen)
         }

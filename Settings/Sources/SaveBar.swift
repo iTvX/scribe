@@ -88,7 +88,7 @@ struct SaveBar: View {
         .inSettingsColumn()
         .padding(.vertical, 12)
         .background(SettingsStyle.card)
-        .overlay(alignment: .top) { Rectangle().fill(SettingsStyle.line).frame(height: 1) }
+        .overlay(alignment: .top) { SettingsHairline() }
     }
 }
 

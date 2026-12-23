@@ -161,7 +161,7 @@ struct SettingsCard<Content: View>: View {
 }
 
 extension View {
-    fileprivate func settingsCardShape() -> some View {
+    func settingsCardShape() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .background(SettingsStyle.card, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(SettingsStyle.line, lineWidth: 1))
@@ -254,6 +254,10 @@ struct SettingsLabeledContentStyle: LabeledContentStyle {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
+}
+
+struct SettingsHairline: View {
+    var body: some View { Rectangle().fill(SettingsStyle.line).frame(height: 1) }
 }
 
 struct SettingsBadge: View {

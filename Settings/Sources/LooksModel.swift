@@ -32,6 +32,8 @@ final class LooksModel {
     private(set) var rows: [String: LooksRow] = [:]
     /// The themes to choose from, unsaved copies included.
     private(set) var themes: [ThemeInfo] = []
+    /// Their short names, by ID.
+    private(set) var themeNames: [String: String] = [:]
     /// That an edit just made copies of themes, until it is dismissed, saved
     /// or another theme is selected. `undoCopies` takes them back.
     private(set) var copyNotice: String?
@@ -45,6 +47,9 @@ final class LooksModel {
     private(set) var thumbnails: [String: Appearance] = [:]
     /// Changes when the thumbnails are out of date, not when another theme is selected.
     private(set) var thumbnailVersion = 0
+    @ObservationIgnored private var drawnThumbnailVersion = 0
+    /// The drawn thumbnails, kept for the next time the page opens.
+    @ObservationIgnored let themePictures = ThemePictures()
 
     private var editor: AppearanceEditor?
     /// What was typed, where it is not simply the value: text that cannot be
@@ -154,12 +159,18 @@ final class LooksModel {
         return id.isEmpty ? nil : id
     }
 
+    /// What the gallery calls a theme.
+    func themeName(_ id: String) -> String {
+        themeNames[id] ?? id
+    }
+
     /// Works out what the views read, after every change.
     private func refresh() {
         guard let editor else {
             preview = nil
             rows = [:]
             themes = []
+            themeNames = [:]
             copyNotice = nil
             hasEdits = false
             invalidFields = []
@@ -194,7 +205,10 @@ final class LooksModel {
         }
         self.rows = rows
         preview = editor.appearance
-        if themes != editor.themes { themes = editor.themes }
+        if themes != editor.themes {
+            themes = editor.themes
+            themeNames = ThemeTiles.names(of: themes)
+        }
         invalidFields = LooksField.all.filter { rows[$0.path]?.problem != nil }
         hasEdits = !editor.edits.isEmpty || !invalidFields.isEmpty
         if editor.newCopies == nil { copyNotice = nil }
@@ -330,18 +344,24 @@ final class LooksModel {
         edit { $0.deleteCopy(id) }
     }
 
+    /// Whether `thumbnails` are not of the current settings.
+    var needsThumbnails: Bool { drawnThumbnailVersion != thumbnailVersion }
+
     /// Fills `thumbnails` away from the main thread. For a view's
     /// `.task(id: model.thumbnailVersion)`: a newer call replaces an older one.
     func updateThumbnails() async {
         guard let gallery else { return }
-        let ids = themes.map(\.id)
+        let version = thumbnailVersion
+        let ids = Set(themes.map(\.id) + [lightThemeID, darkThemeID].compactMap(\.self))
         let work = Task.detached(priority: .userInitiated) {
             var looks: [String: Appearance] = [:]
             for id in ids where !Task.isCancelled { looks[id] = gallery.appearance(of: id) }
             return looks
         }
         let looks = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
-        if !Task.isCancelled, gallery == self.gallery { thumbnails = looks }
+        guard !Task.isCancelled, version == thumbnailVersion else { return }
+        thumbnails = looks
+        drawnThumbnailVersion = version
     }
 
     // MARK: - Saving
