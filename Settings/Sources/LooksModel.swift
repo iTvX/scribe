@@ -266,7 +266,7 @@ final class LooksModel {
 
     /// Nil is 跟随浅色主题.
     func selectDarkTheme(_ id: String?) {
-        guard id != darkThemeID, readOnlyReason == nil else { return }
+        guard id == nil || id != darkThemeID, readOnlyReason == nil else { return }
         fieldDrafts = [:]
         edit { $0.selectDarkTheme(id) }
     }
@@ -323,14 +323,19 @@ final class LooksModel {
             return
         }
         let (changes, unusedCopies) = editor.changesToSave
-        guard !changes.isEmpty else { revert(); return }
+        let leftOut = unusedCopies.isEmpty ? "" : "没有选用的\(Self.quoted(unusedCopies))没有保留"
+        guard !changes.isEmpty else {
+            revert()
+            if !leftOut.isEmpty { status = SaveStatus(message: leftOut, isError: false) }
+            return
+        }
         let writer = CustomPatchWriter(userDirectory: directories.user, sharedDirectory: shared)
         do {
             var result = try writer.save("scribe", changes: changes, expectedOriginal: settings.customText)
             // A copy is one entry, whatever entries it was written with before.
             result.supersededKeys.removeAll { $0.hasPrefix("themes/") }
             var (message, posted) = directories.announce(result, reload: .frontend)
-            if !unusedCopies.isEmpty { message += "。没有选用的\(Self.quoted(unusedCopies))没有保留" }
+            if !leftOut.isEmpty { message += "。\(leftOut)" }
             let summary = changes.map { change -> String in
                 switch change {
                 case .set(let key, _): "set \(key)"

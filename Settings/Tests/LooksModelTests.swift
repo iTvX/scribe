@@ -188,6 +188,18 @@ struct LooksModelTests {
         #expect(model.status == SaveStatus(message: "已保存（测试目录，没有通知中书）。没有选用的「\(name)」没有保留", isError: false))
         #expect(model.themes.filter(\.isCopy).map(\.id) == [model.darkThemeID])
         #expect(try !fixture.text("scribe.custom.yaml").contains(name))
+
+        // With nothing else to save, the file stays as it is.
+        let other = try LooksFixture(.maxScribe)
+        let saved = try other.text("scribe.custom.yaml")
+        let next = other.model()
+        next.set(Self.size, "31")
+        next.selectTheme("wechat")
+        #expect(next.hasEdits)
+        next.save()
+        #expect(!next.hasEdits)
+        #expect(next.status == SaveStatus(message: "没有选用的「微信键盘（自定义）」没有保留", isError: false))
+        #expect(try other.text("scribe.custom.yaml") == saved)
     }
 
     @Test func darkModeFollowsTheLightThemeForGood() throws {
@@ -229,7 +241,13 @@ struct LooksModelTests {
         model.selectTheme("native")
         #expect(!model.hasEdits)
         #expect(model.row(Self.size).text == "20")
-        #expect(fixture.model().row(Self.size).lockReason == nil)
+        // Typed before the schema was chosen: the field shows what is in effect.
+        let before = fixture.model()
+        #expect(before.row(Self.size).lockReason == nil)
+        before.setField(Self.size, text: "33")
+        try model.restore(#require(before.draft()))
+        #expect(model.row(Self.size).text == "20")
+        #expect(model.hasEdits)
     }
 
     private func olderDraft(_ name: String) throws -> LooksDraft {
