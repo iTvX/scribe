@@ -15,6 +15,7 @@ public struct SchemaInfo: Equatable, Sendable, Identifiable {
 /// What a selected schema sets itself, which wins over default.yaml.
 public struct SchemaOverride: Equatable, Sendable {
     public var schemaID: String
+    /// Nil when the schema leaves `menu/page_size` to default.yaml.
     public var pageSize: Int?
     /// Nil when the schema leaves `ascii_composer/switch_key` to default.yaml.
     public var switchKey: [String: String]?
@@ -46,14 +47,28 @@ public enum SchemaCatalog {
         return engine.withConfig(.yaml(text)) { $0.string(at: "var/previously_selected_schema") } ?? nil
     }
 
-    /// The page size and switch keys that each schema's deployed file sets,
-    /// for schemas that set either. Schemas never deployed are skipped.
-    public static func overrides(for schemaIDs: [String], userDirectory: URL,
+    /// The page size and switch keys that each schema sets itself, for schemas
+    /// that set either. Schemas never deployed are skipped.
+    ///
+    /// librime copies default.yaml's `menu` into every schema it deploys, so a
+    /// page size there is the schema's own only if it differs from the deployed
+    /// default.yaml, or if the schema's file or its custom file names it.
+    public static func overrides(for schemaIDs: [String], userDirectory: URL, sharedDirectory: URL? = nil,
                                  engine: LibrimeEngine = .shared) -> [SchemaOverride] {
-        schemaIDs.compactMap { id in
-            let file = userDirectory.appending(path: "build/\(id).schema.yaml")
-            guard let text = text(of: file) else { return nil }
-            let override = engine.withConfig(.yaml(text)) { reader in
+        func value<T>(_ file: URL, _ read: (RimeConfigReader) -> T?) -> T? {
+            text(of: file).flatMap { engine.withConfig(.yaml($0), read) ?? nil }
+        }
+        let general = value(userDirectory.appending(path: "build/default.yaml")) { $0.int(at: "menu/page_size") }
+        func setsPageSize(_ id: String) -> Bool {
+            let source = [userDirectory, sharedDirectory].compactMap { $0?.appending(path: "\(id).schema.yaml") }
+                .first { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+            if let source, value(source, { $0.int(at: "menu/page_size") }) != nil { return true }
+            return value(userDirectory.appending(path: "\(id).custom.yaml")) { reader in
+                reader.mapKeys(at: "patch")?.contains("menu/page_size") == true || reader.int(at: "patch/menu/page_size") != nil
+            } ?? false
+        }
+        return schemaIDs.compactMap { id in
+            let override = value(userDirectory.appending(path: "build/\(id).schema.yaml")) { reader in
                 SchemaOverride(
                     schemaID: id,
                     pageSize: reader.int(at: "menu/page_size"),
@@ -62,8 +77,9 @@ public enum SchemaCatalog {
                         : ConfigNode(snapshotOf: reader, at: "ascii_composer/switch_key").scalarMap
                 )
             }
-            guard let override, override.pageSize != nil || override.switchKey != nil else { return nil }
-            return override
+            guard var override else { return nil }
+            if override.pageSize == general, !setsPageSize(id) { override.pageSize = nil }
+            return override.pageSize != nil || override.switchKey != nil ? override : nil
         }
     }
 

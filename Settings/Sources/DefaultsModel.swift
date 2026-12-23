@@ -118,7 +118,8 @@ final class DefaultsModel {
             editBases[keptPage] = keptBase
             if keptUnknown { unknownBases.insert(keptPage) }
         }
-        overrides = SchemaCatalog.overrides(for: schemaItems.map(\.schemaID), userDirectory: directories.user)
+        overrides = SchemaCatalog.overrides(
+            for: schemaItems.map(\.schemaID), userDirectory: directories.user, sharedDirectory: shared)
         emit(loadSummary)
     }
 

@@ -312,4 +312,35 @@ struct SchemaCatalogTests {
         ])
         #expect(!LibrimeEngine.shared.isRunning)
     }
+
+    /// librime writes default.yaml's page size into every schema it deploys.
+    @Test func onlySchemasWithTheirOwnPageSizeOverrideIt() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let (shared, user) = (root.appending(path: "shared"), root.appending(path: "Scribe"))
+        defer { try? fileManager.removeItem(at: root) }
+        try fileManager.createDirectory(at: user, withIntermediateDirectories: true)
+        try fileManager.copyItem(at: CustomPatchWriterTests.shared, to: shared)
+        // scribe_test sets 5, which is also what default.yaml has.
+        let source = try ConfigFixtures.text(shared.appending(path: "scribe_test.schema.yaml"))
+        #expect(source.contains("menu:\n  page_size: 5\n"))
+        let plain = source.replacing("menu:\n  page_size: 5\n", with: "")
+        let ids = ["scribe_test", "plain", "patched"]
+        for id in ["plain", "patched"] {
+            try Data(plain.replacing("schema_id: scribe_test", with: "schema_id: \(id)").utf8)
+                .write(to: user.appending(path: "\(id).schema.yaml"))
+        }
+        try Data("patch:\n  \"menu/page_size\": 7\n".utf8).write(to: user.appending(path: "patched.custom.yaml"))
+        let list = ids.map { "    - schema: \($0)\n" }.joined()
+        try Data("patch:\n  schema_list:\n\(list)".utf8).write(to: user.appending(path: "default.custom.yaml"))
+
+        let engine = LibrimeEngine.shared
+        engine.start(RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user, minimumLogLevel: 2))
+        #expect(engine.deploy())
+        engine.stop()
+        #expect(try ConfigFixtures.text(user.appending(path: "build/plain.schema.yaml")).contains("page_size: 5"))
+        let overrides = SchemaCatalog.overrides(for: ids, userDirectory: user, sharedDirectory: shared)
+        #expect(overrides.map(\.schemaID) == ids)
+        #expect(overrides.map(\.pageSize) == [5, nil, 7])
+    }
 }
