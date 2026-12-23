@@ -430,6 +430,56 @@ extension RecoveryTests {
         }
         #expect(fixture.engine.input(in: a.id) == "ni")
     }
+
+    /// Caps Lock switches the window it is pressed in to ASCII. Turned off
+    /// in another window, it must not leave this one there.
+    @Test func capsLockTurnedOffElsewhereUndoesItsMode() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.changeModifiers(0x39, .capsLock, in: a)
+        #expect(a.adapter.isASCIIMode == true)
+        #expect(fixture.status.title == "A")
+        a.adapter.deactivate(client: a.text)
+
+        // Command+Shift+Tab back: two modifiers held must not hide the change.
+        fixture.activate(a, capsLockOn: false, held: [.command, .shift])
+        #expect(a.adapter.isASCIIMode == false)
+        #expect(fixture.status.title == "中")
+        fixture.type("n", into: a)
+        #expect(fixture.engine.input(in: a.id) == "n")
+    }
+
+    @Test func capsLockTurnedOnElsewhereAppliesHere() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        a.adapter.deactivate(client: a.text)
+        fixture.activate(a, capsLockOn: true)
+        #expect(a.adapter.isASCIIMode == true)
+        #expect(fixture.status.title == "A")
+        fixture.changeModifiers(0x39, [], in: a)
+        #expect(a.adapter.isASCIIMode == false)
+        #expect(fixture.status.title == "中")
+    }
+
+    /// The user's own choice stays, whatever Caps Lock did in the meantime.
+    @Test func aModeChosenWithShiftOutlivesCapsLockElsewhere() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.tapShift(in: a)
+        #expect(a.adapter.isASCIIMode == true)
+        for capsLockOn in [true, false] {
+            a.adapter.deactivate(client: a.text)
+            fixture.activate(a, capsLockOn: capsLockOn)
+            #expect(a.adapter.isASCIIMode == true)
+            #expect(fixture.status.title == "A")
+        }
+    }
 }
 
 @MainActor private final class SessionFixture {

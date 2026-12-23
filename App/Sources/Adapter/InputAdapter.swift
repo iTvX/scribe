@@ -95,6 +95,8 @@ struct KeyInput: Equatable, Sendable {
 /// candidate window.
 @MainActor
 final class InputAdapter {
+    private static let capsLockKeyCode: UInt16 = 0x39
+
     private let session: InputSession
     private let candidates: CandidatePresenting
     private var modifiers: MacModifierFlags = []
@@ -157,6 +159,7 @@ final class InputAdapter {
         }
         if isReturning {
             session.forgetHeldModifiers()
+            updateCapsLock(capsLockOn)
         }
         modifiers = heldModifiers.subtracting(.capsLock)
         if capsLockOn {
@@ -165,6 +168,21 @@ final class InputAdapter {
         onStateChange?()
         guard case .named(let layout) = configuration.keyboardLayout else { return nil }
         return layout
+    }
+
+    /// Tells Rime that Caps Lock was switched in another window, as if the
+    /// key had been pressed here. Rime then undoes a mode Caps Lock set and,
+    /// with good_old_caps_lock, leaves one chosen with Shift alone. Without
+    /// the modifiers held now, as in Command+Shift+Tab: two of them would
+    /// make Rime ignore the key.
+    private func updateCapsLock(_ isOn: Bool) {
+        let old = modifiers.intersection(.capsLock)
+        for key in MacKeyTranslator.flagsChanged(keyCode: Self.capsLockKeyCode, from: old, to: isOn ? .capsLock : []) {
+            let actions = session.handle(key).actions
+            if let client {
+                apply(actions, to: client)
+            }
+        }
     }
 
     /// Returns whether the key was consumed. Command shortcuts and modifier

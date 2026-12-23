@@ -163,13 +163,18 @@ final class CallLog: TextClient, CandidatePresenting {
         #expect(engine.processedKeys == [KeyEvent(Keysym.capsLock, modifiers: .capsLock)])
     }
 
-    /// What the session is told on returning to a window: nothing is held.
-    /// In a new session there is nothing to undo.
+    /// What the session is told on returning to a window: nothing is held,
+    /// and Caps Lock was switched. In a new session there is nothing to undo.
     @Test func returningTellsRimeWhatChangedElsewhere() {
         adapter.activate(capsLockOn: true, heldModifiers: .command)
         #expect(engine.processedKeys.isEmpty)
         adapter.activate(capsLockOn: true)
         #expect(engine.processedKeys == [KeyEvent(0xffffff, modifiers: .release)])
+        adapter.activate(capsLockOn: false, heldModifiers: [.command, .shift], client: log)
+        #expect(engine.processedKeys.dropFirst() == [
+            KeyEvent(0xffffff, modifiers: .release),
+            KeyEvent(Keysym.capsLock, modifiers: .capsLock),
+        ])
         #expect(log.calls.isEmpty)
     }
 
