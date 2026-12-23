@@ -39,7 +39,17 @@ public enum CandidatePreview {
 
     /// Finds out what fonts are installed ahead of the first picture.
     public nonisolated static func prepareFonts() {
-        Task.detached(priority: .userInitiated) { _ = InstalledFontNames.shared.contains("") }
+        Task.detached(priority: .userInitiated) { InstalledFontNames.shared.prepare() }
+    }
+
+    /// The same for the fonts that these themes name: one that is not
+    /// installed takes longer to be sure of.
+    nonisolated static func prepareFonts(of appearance: Appearance) {
+        let fonts = [appearance.light, appearance.dark].compactMap(\.self)
+            .flatMap { [$0.candidateFont, $0.labelFont, $0.commentFont, $0.preeditFont] }
+        Task.detached(priority: .userInitiated) {
+            for font in fonts { _ = PanelTheme.fonts(font.faces, find: { _ in nil }) }
+        }
     }
 
     /// How much of the picture's leading edge, or of its top with vertical

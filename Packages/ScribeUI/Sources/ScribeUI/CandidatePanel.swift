@@ -22,7 +22,9 @@ public final class CandidatePanel {
     public weak var delegate: (any CandidatePanelDelegate)?
     /// The themes to draw with; dark mode uses the dark one when there is
     /// one.
-    public var appearance = Appearance(light: Theme(), dark: nil)
+    public var appearance = Appearance(light: Theme(), dark: nil) {
+        didSet { if appearance != oldValue { CandidatePreview.prepareFonts(of: appearance) } }
+    }
     public private(set) var isVisible = false
 
     /// How long a short status message stays up, such as a mode or a schema.
