@@ -29,6 +29,29 @@ struct ColorTests {
         #expect(RGBAColor(squirrel: literal, colorSpace: .sRGB) == nil)
     }
 
+    @Test(arguments: ["ＦＦFFFF", "FFFFF\u{301}F", "FFFFF\u{FF26}", "FFFFF\u{0}F"])
+    func onlyASCIIDigits(digits: String) {
+        #expect(RGBAColor(squirrel: "0x" + digits, colorSpace: .sRGB) == nil)
+        #expect(RGBAColor(scribe: "#" + digits, colorSpace: .sRGB) == nil)
+    }
+
+    /// The shipped themes put over seventy colours in front of everyone, and
+    /// the settings app reads them all several times for each row it redraws.
+    /// Compiling a regex for each took over 20 microseconds. This is the fastest of a few
+    /// rounds, so that a busy machine does not fail this.
+    @Test func readingIsQuick() throws {
+        let rounds = (0..<10).map { _ in
+            ContinuousClock().measure {
+                for _ in 0..<200 {
+                    _ = RGBAColor(squirrel: "0x80FFAABB", colorSpace: .sRGB)
+                    _ = RGBAColor(scribe: "#BBAAFF80", colorSpace: .sRGB)
+                }
+            } / 400
+        }
+        let fastest = try #require(rounds.min())
+        #expect(fastest < .microseconds(10), "\(fastest) for one colour")
+    }
+
     @Test func colorSpaceTagging() {
         #expect(RGBAColor(squirrel: "0x75B100", colorSpace: .displayP3)?.colorSpace == .displayP3)
         #expect(ColorSpace(squirrel: "display_p3") == .displayP3)
