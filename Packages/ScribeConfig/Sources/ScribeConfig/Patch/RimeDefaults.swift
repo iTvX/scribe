@@ -38,7 +38,7 @@ public struct RimeDefaults: Equatable, Sendable {
     @MainActor
     public static func load(userDirectory: URL, sharedDirectory: URL,
                             engine: LibrimeEngine = .shared) throws(PatchSaveError) -> RimeDefaults {
-        let custom = CustomFile(userDirectory: userDirectory, configID: "default")
+        let custom = CustomFile(userDirectory: userDirectory, configID: "default", engine: engine)
         let deploy = TemporaryDeploy(engine: engine, userDirectory: userDirectory, sharedDirectory: sharedDirectory)
         return try deploy.run("default") { engine throws(PatchSaveError) in
             let defaults = engine.withConfig(.deployed("default")) { reader in

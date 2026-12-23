@@ -1,4 +1,5 @@
 internal import librime
+import Foundation
 
 /// Where a config comes from.
 public enum RimeConfigOrigin: Sendable {
@@ -94,6 +95,21 @@ extension LibrimeEngine {
         }
         guard opened else { return nil }
         return try body(RimeConfigReader(api: api, config: config))
+    }
+
+    /// Whether librime can parse the contents of a YAML file, or nil when that
+    /// cannot be told: config_load_string takes a C string, so UTF-16, which
+    /// librime can read from a file, and anything else with a zero byte does
+    /// not arrive whole. The engine need not be running.
+    public func canParse(yaml data: Data) -> Bool? {
+        guard !data.contains(0) else { return nil }
+        var config = RimeConfig()
+        guard api.pointee.config_init(&config) else { return nil }
+        defer { _ = api.pointee.config_close(&config) }
+        // The bytes as they are: a String would repair invalid UTF-8.
+        return (data + [0]).withUnsafeBytes { bytes in
+            api.pointee.config_load_string(&config, bytes.assumingMemoryBound(to: CChar.self).baseAddress)
+        }
     }
 
     /// Updates the deployed copy of a config file the way Squirrel does after

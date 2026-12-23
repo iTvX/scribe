@@ -91,10 +91,24 @@ struct CustomFile {
     var keys: [String] = []
     var problem: PatchSaveError?
 
-    init(userDirectory: URL, configID: String) {
+    /// The problem if librime ignores the whole file because it cannot parse
+    /// it, or nil: all that matters about a file a page only reads.
+    @MainActor
+    static func syntaxError(userDirectory: URL, configID: String, engine: LibrimeEngine = .shared) -> PatchSaveError? {
+        BrokenConfigFile(named: "\(configID).custom.yaml", in: userDirectory, engine: engine).map(PatchSaveError.syntaxError)
+    }
+
+    @MainActor
+    init(userDirectory: URL, configID: String, engine: LibrimeEngine = .shared) {
         let file = CustomPatchWriter.resolvedFile(userDirectory.appending(path: "\(configID).custom.yaml"))
         let data = FileManager.default.contents(atPath: file.path(percentEncoded: false))
         text = data.flatMap(CustomPatchWriter.utf8Text)
+        // Before anything else that keeps a page from saving: this one also
+        // means the values it shows are not what the file says.
+        if text != nil, let error = Self.syntaxError(userDirectory: userDirectory, configID: configID, engine: engine) {
+            problem = error
+            return
+        }
         if !file.pathComponents.starts(with: RimeDirectoryImporter.resolved(userDirectory).pathComponents) {
             problem = .externalLink(file)
             return

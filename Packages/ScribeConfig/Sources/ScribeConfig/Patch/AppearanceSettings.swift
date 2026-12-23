@@ -79,7 +79,9 @@ public struct AppearanceSettings: Equatable, Sendable {
             config.setting(entry.key, to: entry.value)
         }
         return AppearanceSettings(squirrel: deployed.0, scribe: deployed.1, schemaStyle: deployed.2, customText: custom.text,
-                                  customKeys: custom.keys, editProblem: custom.problem, written: written,
+                                  customKeys: custom.keys,
+                                  editProblem: custom.problem ?? CustomFile.syntaxError(userDirectory: userDirectory, configID: "squirrel", engine: engine),
+                                  written: written,
                                   conversion: deployed.3)
     }
 

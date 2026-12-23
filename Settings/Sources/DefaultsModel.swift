@@ -317,6 +317,9 @@ final class DefaultsModel {
             "\(file) 不是 UTF-8 编码，没法安全地修改"
         case .engineBusy:
             "librime 正在忙，稍后再试。"
+        case .syntaxError(let broken):
+            // Its own file name: on 外观 it can be squirrel.custom.yaml.
+            "\(broken.name) \(broken.tabLine.map { "第 \($0) 行用了 Tab 缩进" } ?? "有语法错误")，整个文件没有生效，这里显示的是没有它时的设置。改好这个文件后，请重新打开中书设置。"
         case .unsupportedLayout(let line, let reason):
             "\(file) 第 \(line) 行\(reason.title)，没法安全地修改。"
         case .unreadable:
