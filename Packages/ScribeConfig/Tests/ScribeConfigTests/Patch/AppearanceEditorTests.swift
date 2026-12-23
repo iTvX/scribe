@@ -1,0 +1,542 @@
+import Foundation
+import RimeKit
+import Testing
+
+@testable import ScribeConfig
+
+struct AppearanceEditorTests {
+    static let fontSize = "appearance/font/size"
+    /// Two presets that set their own font size, and one that does not.
+    static let squirrel: ConfigNode = [
+        "style": ["color_scheme": "light", "color_scheme_dark": "dark", "font_point": "16", "line_spacing": "5"],
+        "preset_color_schemes": [
+            "light": ["name": "浅色／Light", "back_color": "0xeeeeee", "font_point": "18", "candidate_list_layout": "linear"],
+            "dark": ["name": "深色／Dark", "back_color": "0x222222", "font_point": "20", "candidate_list_layout": "stacked"],
+            "plain": ["name": "素", "back_color": "0xffffff"],
+        ],
+    ]
+
+    static func editor(_ scribe: ConfigNode = [:], schemaStyle: ConfigNode? = nil, entries: [String: ConfigNode] = [:]) -> AppearanceEditor {
+        AppearanceEditor(settings: AppearanceSettings(
+            squirrel: squirrel, scribe: entries.keys.sorted().reduce(scribe) { $0.setting($1, to: entries[$1]!) },
+            schemaStyle: schemaStyle, customKeys: entries.keys.sorted(), customEntries: entries))
+    }
+
+    /// The editor after a save and a reload.
+    static func saved(_ editor: AppearanceEditor) -> AppearanceEditor {
+        let (changes, _) = editor.changesToSave
+        var entries = editor.settings.customEntries
+        for change in changes {
+            switch change {
+            case .set(let key, let value):
+                entries = entries.filter { !$0.key.hasPrefix(key + "/") }
+                entries[key] = value
+            case .remove(let key): entries.removeValue(forKey: key)
+            }
+        }
+        return self.editor(schemaStyle: editor.settings.schemaStyle, entries: entries)
+    }
+
+    private func expectSame(_ a: AppearanceEditor, _ b: AppearanceEditor, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(a.edits == b.edits, sourceLocation: sourceLocation)
+        #expect(a.newCopies == b.newCopies, sourceLocation: sourceLocation)
+        #expect(a.appearance == b.appearance, sourceLocation: sourceLocation)
+        #expect(a.themes == b.themes, sourceLocation: sourceLocation)
+    }
+
+    @Test func editingWhatTheThemesSetMakesCopiesThatOnlyDifferInTheEdit() throws {
+        var editor = Self.editor()
+        let before = editor.appearance
+        #expect(editor.row(Self.fontSize) == .init(value: "18", darkValue: "20", isEdited: false, canReset: false, copiesFirst: ["浅色", "深色"]))
+        editor.set(Self.fontSize, to: "25")
+        var expected = before
+        expected.light.colorSchemeID = "light_custom"
+        expected.dark?.colorSchemeID = "dark_custom"
+        for look in [\Appearance.light, \Appearance.dark!] {
+            expected[keyPath: look].candidateFont.pointSize = 25
+            expected[keyPath: look].labelFont.pointSize = 25
+            expected[keyPath: look].commentFont.pointSize = 25
+            expected[keyPath: look].preeditFont.pointSize = 25
+        }
+        #expect(editor.appearance == expected)
+        #expect(editor.newCopies?.originals == ["浅色", "深色"])
+        #expect(editor.themes.filter(\.isCopy) == [
+            ThemeInfo(id: "dark_custom", name: "深色（自定义）", author: nil, hasDark: false, origin: .scribe, isCopy: true, copiedFrom: "dark"),
+            ThemeInfo(id: "light_custom", name: "浅色（自定义）", author: nil, hasDark: false, origin: .scribe, isCopy: true, copiedFrom: "light"),
+        ])
+        #expect(editor.row(Self.fontSize) == .init(value: "25", isEdited: true, canReset: true, copiesFirst: []))
+        #expect(!editor.row("appearance/layout").isEdited)
+        // Only copies and the selection are written: the originals stay.
+        #expect(editor.edits.changes.map(\.key) == ["appearance/dark_theme", "appearance/theme", "themes/dark_custom", "themes/light_custom"])
+        #expect(Self.saved(editor).appearance == expected)
+    }
+
+    @Test func keysTheThemesLeaveOutStayGeneral() {
+        var editor = Self.editor()
+        editor.set("appearance/line_spacing", to: "9")
+        editor.set("appearance/status_message", to: "short")
+        #expect(editor.edits.changes == [.set("appearance/line_spacing", "9"), .set("appearance/status_message", "short")])
+        #expect(editor.newCopies == nil)
+        #expect(editor.appearance.light.lineSpacing == 9)
+        #expect(editor.appearance.dark?.lineSpacing == 9)
+    }
+
+    @Test func aLookWithoutAnOwnThemeAndOneWithItBothGetTheEdit() {
+        for scribe in [["appearance": ["theme": "native"]], ["appearance": ["theme": "light", "dark_theme": "native"]]] as [ConfigNode] {
+            var editor = Self.editor(scribe)
+            editor.set(Self.fontSize, to: "28")
+            #expect(editor.appearance.light.candidateFont.pointSize == 28)
+            #expect(editor.appearance.dark?.candidateFont.pointSize == 28)
+            #expect(editor.appearance.light.isNative || editor.appearance.dark?.isNative == true)
+            #expect(editor.newCopies?.originals.count == 1)
+            editor.reset(Self.fontSize)
+            #expect(editor.edits.isEmpty)
+        }
+    }
+
+    @Test func undoGoesBackToBeforeTheCopies() {
+        var editor = Self.editor()
+        editor.set("appearance/line_spacing", to: "9")
+        let before = editor
+        editor.set(Self.fontSize, to: "25")
+        editor.set("appearance/layout", to: "stacked")
+        // Not a matter of the theme, so it stays.
+        editor.set("appearance/status_message", to: "short")
+        editor.undoCopies()
+        #expect(editor.newCopies == nil)
+        #expect(editor.themes == before.themes)
+        #expect(editor.edits.changes == [.set("appearance/line_spacing", "9"), .set("appearance/status_message", "short")])
+        editor.reset("appearance/status_message")
+        expectSame(editor, before)
+    }
+
+    @Test func typingTheValueBackIsNoEdit() {
+        var editor = Self.editor()
+        let before = editor
+        // In copies: both have to be at their own value again, so by reset here.
+        editor.set(Self.fontSize, to: "25")
+        editor.reset(Self.fontSize)
+        expectSame(editor, before)
+        editor.selectDarkTheme("light")
+        let same = editor
+        editor.set(Self.fontSize, to: "25")
+        #expect(editor.edits != same.edits)
+        editor.set(Self.fontSize, to: "18.0")
+        #expect(editor.edits == same.edits)
+        #expect(editor.newCopies == nil)
+        // A general value that nothing sets, and one that squirrel.yaml does.
+        editor.set("appearance/corner_radius", to: "3")
+        editor.set("appearance/corner_radius", to: "0")
+        editor.set("appearance/line_spacing", to: "6")
+        editor.set("appearance/line_spacing", to: "5")
+        #expect(editor.edits == same.edits)
+        // In a saved copy.
+        editor.set(Self.fontSize, to: "25")
+        editor = Self.saved(editor)
+        #expect(editor.edits.isEmpty)
+        editor.set("appearance/corner_radius", to: "3")
+        editor.set(Self.fontSize, to: "26")
+        #expect(!editor.edits.isEmpty)
+        editor.set(Self.fontSize, to: "25")
+        editor.set("appearance/corner_radius", to: "0")
+        #expect(editor.edits.isEmpty)
+    }
+
+    @Test func aPendingGeneralEditMovesIntoTheCopy() {
+        var editor = Self.editor(["appearance": ["theme": "plain", "dark_theme": "plain"]])
+        editor.set(Self.fontSize, to: "30")
+        editor.selectTheme("light")
+        #expect(editor.appearance.light.candidateFont.pointSize == 18)
+        #expect(!editor.row(Self.fontSize).isEdited)
+        let before = editor.edits
+        editor.set(Self.fontSize, to: "31")
+        #expect(editor.edits.pending[Self.fontSize] == nil)
+        #expect(editor.appearance.light.candidateFont.pointSize == 31)
+        editor.set(Self.fontSize, to: "18")
+        #expect(editor.edits == before)
+    }
+
+    @Test func aThemeThatShowsTheValueAlreadyIsNotCopied() {
+        var editor = Self.editor()
+        editor.set(Self.fontSize, to: "20")
+        #expect(editor.newCopies?.originals == ["浅色"])
+        #expect(editor.appearance.light.candidateFont.pointSize == 20)
+        #expect(editor.appearance.dark?.colorSchemeID == "dark")
+    }
+
+    @Test func namesAndIDsAreUnused() {
+        var editor = Self.editor(["themes": [
+            "light_custom": ["light": ["background": "#FFFFFF"]], "mine": ["name": "浅色（自定义）", "light": ["background": "#FFFFFF"]],
+        ]])
+        editor.set(Self.fontSize, to: "25")
+        let copy = editor.themes.first { $0.copiedFrom == "light" }
+        #expect(copy?.id == "light_custom_2")
+        #expect(copy?.name == "浅色（自定义 2）")
+        let themes = [("wechat_light", "微信／WeChat Light"), ("wechat_dark", "微信／WeChat Dark"), ("mac_custom", "暗夜／Mac"), ("微信", nil)].map {
+            ThemeInfo(id: $0, name: $1, author: nil, hasDark: false, origin: .squirrel)
+        }
+        #expect(ThemeCopy.identity(for: themes[0], among: themes) == ("wechat_light_custom", "微信／WeChat Light（自定义）"))
+        #expect(ThemeCopy.identity(for: themes[2], among: themes) == ("mac_custom_2", "暗夜（自定义）"))
+        #expect(ThemeCopy.identity(for: themes[3], among: themes) == ("theme_custom", "微信（自定义）"))
+    }
+
+    /// A Scribe theme with both palettes, one of which has a style of its own.
+    static let wechat: ConfigNode = [
+        "name": "微信键盘", "style": ["font": ["size": "16"], "corner_radius": "5"],
+        "light": ["background": "#FFFFFF"], "dark": ["background": "#000000", "style": ["font": ["size": "17"]]],
+    ]
+
+    @Test func aThemeWithBothPalettesGetsOneCopy() {
+        var editor = Self.editor(entries: ["themes/wechat": Self.wechat, "appearance/theme": "wechat"])
+        let before = editor.edits
+        #expect(editor.darkThemeID == nil)
+        editor.set(Self.fontSize, to: "24")
+        #expect(editor.edits.changes.map(\.key) == ["appearance/theme", "themes/wechat_custom"])
+        #expect(editor.appearance.light.candidateFont.pointSize == 24)
+        #expect(editor.appearance.dark?.candidateFont.pointSize == 24)
+        #expect(editor.appearance.dark?.colorSchemeID == "wechat_custom:dark")
+        editor = Self.saved(editor)
+        #expect(editor.row(Self.fontSize).canReset)
+        editor.reset(Self.fontSize)
+        #expect(editor.row(Self.fontSize).value == "16")
+        #expect(editor.row(Self.fontSize).darkValue == "17")
+        #expect(!editor.row(Self.fontSize).canReset)
+        // Native instead, then back to the original by deleting the copy.
+        editor.deleteCopy("wechat_custom")
+        #expect(editor.edits.changes == [.set("appearance/theme", "wechat"), .remove("themes/wechat_custom")])
+        #expect(before.isEmpty)
+    }
+
+    @Test func resetInACopyIsTheOriginalsValueOrTheGeneralOne() {
+        var editor = Self.editor()
+        editor.set(Self.fontSize, to: "25")
+        editor.set("appearance/line_spacing", to: "11")
+        editor = Self.saved(editor)
+        editor.reset("appearance/line_spacing")
+        #expect(editor.appearance.light.lineSpacing == 5)
+        #expect(!editor.row("appearance/line_spacing").canReset)
+        editor.reset(Self.fontSize)
+        #expect(editor.appearance.light.candidateFont.pointSize == 18)
+        #expect(editor.appearance.dark?.candidateFont.pointSize == 20)
+        #expect(Self.saved(editor).appearance == editor.appearance)
+    }
+
+    @Test func removingAnEntryUncoversTheWiderOne() {
+        var editor = Self.editor(entries: ["appearance": ["theme": "plain", "corner_radius": "4"], "appearance/corner_radius": "8"])
+        editor.reset("appearance/corner_radius")
+        #expect(editor.appearance.light.cornerRadius == 4)
+        #expect(Self.saved(editor).appearance == editor.appearance)
+    }
+
+    @Test func deletingACopyReturnsToItsOriginal() {
+        var editor = Self.editor()
+        editor.set(Self.fontSize, to: "25")
+        // Not saved yet: nothing remains.
+        var unsaved = editor
+        unsaved.deleteCopy("light_custom")
+        #expect(unsaved.lightThemeID == "light")
+        #expect(unsaved.darkThemeID == "dark_custom")
+        unsaved.deleteCopy("dark_custom")
+        #expect(unsaved.edits.isEmpty)
+
+        editor = Self.saved(editor)
+        #expect(editor.canDeleteCopy("light_custom"))
+        #expect(!editor.canDeleteCopy("light"))
+        editor.deleteCopy("light_custom")
+        editor.deleteCopy("dark_custom")
+        #expect(editor.themes.allSatisfy { !$0.isCopy })
+        #expect(editor.appearance == Self.editor().appearance)
+        editor = Self.saved(editor)
+        #expect(editor.settings.customKeys.isEmpty)
+    }
+
+    @Test func copiesFromOlderVersionsWorkAndCanBeDeleted() throws {
+        func copy(_ name: String, _ size: String) -> ConfigNode {
+            ["name": .scalar(name), "settings_customized": "true", "style": ["font": ["size": .scalar(size)]], "light": ["background": "#EEEEEE"]]
+        }
+        var editor = Self.editor(entries: [
+            "themes/wechat": Self.wechat,
+            "themes/scribe_personal_light": copy("我的浅色 · 浅色／Light", "18"),
+            "themes/scribe_personal_light/style/font/size": "26",
+            "themes/scribe_personal_dark": copy("我的深色 · 微信键盘", "26"),
+            "themes/scribe_personal_light_2": copy("我的浅色 · 不在了", "19"),
+            "appearance/theme": "scribe_personal_light", "appearance/dark_theme": "scribe_personal_dark",
+        ])
+        #expect(editor.themes.filter(\.isCopy).map(\.copiedFrom) == ["wechat", "light", nil])
+        let opened = editor
+        editor.set(Self.fontSize, to: "27")
+        #expect(editor.newCopies == nil)
+        #expect(Self.saved(editor).appearance == editor.appearance)
+        #expect(editor.appearance.light.candidateFont.pointSize == 27)
+        editor.reset(Self.fontSize)
+        #expect(editor.row(Self.fontSize).value == "18")
+        // The dark palette's own value in the theme it was made from.
+        #expect(editor.row(Self.fontSize).darkValue == "17")
+
+        editor = opened
+        editor.deleteCopy("scribe_personal_dark")
+        #expect(editor.appearance.dark?.colorSchemeID == "wechat:dark")
+        editor.deleteCopy("scribe_personal_light")
+        #expect(editor.appearance.light.colorSchemeID == "light")
+        editor = Self.saved(editor)
+        #expect(editor.settings.customKeys == ["appearance/dark_theme", "themes/scribe_personal_light_2", "themes/wechat"])
+        // One whose original is gone: Squirrel's theme.
+        editor.selectTheme("scribe_personal_light_2")
+        editor = Self.saved(editor)
+        editor.deleteCopy("scribe_personal_light_2")
+        #expect(editor.lightThemeID == "light")
+    }
+
+    @Test func darkModeFollowsTheLightThemeAlsoAgainstSquirrelsDarkTheme() {
+        var editor = Self.editor(entries: ["themes/wechat": Self.wechat])
+        #expect(editor.darkThemeID == "dark")
+        editor.selectDarkTheme(nil)
+        #expect(editor.darkThemeID == nil)
+        #expect(editor.appearance.dark?.colorSchemeID == "light")
+        editor.selectTheme("plain")
+        #expect(editor.appearance.dark?.colorSchemeID == "plain")
+        editor = Self.saved(editor)
+        #expect(editor.darkThemeID == nil)
+        #expect(editor.appearance.dark?.colorSchemeID == "plain")
+        editor.selectTheme("light")
+        #expect(editor.darkThemeID == nil)
+        #expect(editor.appearance.dark?.colorSchemeID == "light")
+        #expect(!editor.row("appearance/dark_theme").isEdited)
+        // With a dark palette of its own nothing needs to be written.
+        editor.selectTheme("wechat")
+        #expect(editor.appearance.dark?.colorSchemeID == "wechat:dark")
+        editor = Self.saved(editor)
+        #expect(editor.settings.customKeys == ["appearance/theme", "themes/wechat"])
+        editor.selectTheme("native")
+        #expect(editor.appearance.dark?.isNative == true)
+        // A copy keeps following, and another dark theme ends it.
+        editor.selectTheme("light")
+        editor.set(Self.fontSize, to: "25")
+        #expect(editor.darkThemeID == nil)
+        #expect(editor.appearance.dark?.candidateFont.pointSize == 25)
+        editor.selectDarkTheme("dark")
+        editor.selectTheme("plain")
+        #expect(editor.darkThemeID == "dark")
+        editor.reset("appearance/dark_theme")
+        #expect(editor.darkThemeID == "dark")
+    }
+
+    @Test func tryingTheDarkThemeAsTheLightOneDoesNotMakeItFollow() {
+        var editor = Self.editor()
+        editor.selectTheme("dark")
+        #expect(editor.darkThemeID == "dark")
+        editor.selectTheme("plain")
+        #expect(editor.appearance.dark?.colorSchemeID == "dark")
+    }
+
+    @Test func whatTheSchemaDecidesIsLocked() {
+        // It sets the key, which the theme does not.
+        var editor = Self.editor(["appearance": ["theme": "plain", "dark_theme": "plain"]], schemaStyle: ["font_point": "22"])
+        let before = editor
+        #expect(editor.row(Self.fontSize).lock == .schemaSetsKey)
+        #expect(editor.row(Self.fontSize).value == "22")
+        #expect(editor.row("appearance/line_spacing").lock == nil)
+        editor.set(Self.fontSize, to: "30")
+        editor.reset(Self.fontSize)
+        expectSame(editor, before)
+        // The theme's own value beats the schema's, so its copy does too.
+        editor.selectTheme("light")
+        editor.selectDarkTheme(nil)
+        #expect(editor.row(Self.fontSize).lock == nil)
+        editor.set(Self.fontSize, to: "30")
+        #expect(editor.appearance.light.candidateFont.pointSize == 30)
+        #expect(editor.appearance.dark?.candidateFont.pointSize == 30)
+
+        // It chooses the theme.
+        editor = Self.editor(schemaStyle: ["color_scheme": "light"])
+        #expect(editor.row("appearance/theme").lock == .schemaSetsKey)
+        #expect(editor.row("appearance/dark_theme").lock == nil)
+        #expect(editor.row(Self.fontSize).lock == .schemaChoosesTheme)
+        #expect(editor.row("appearance/line_spacing").lock == nil)
+        editor.selectTheme("plain")
+        editor.set(Self.fontSize, to: "30")
+        #expect(editor.edits.isEmpty)
+        editor.set("appearance/line_spacing", to: "7")
+        #expect(editor.appearance.light.lineSpacing == 7)
+    }
+
+    @Test func copiesThatWereOnlyTriedAreNotSaved() {
+        var editor = Self.editor()
+        editor.set(Self.fontSize, to: "25")
+        editor.selectTheme("plain")
+        let (changes, unused) = editor.changesToSave
+        #expect(changes.map(\.key) == ["appearance/dark_theme", "appearance/theme", "themes/dark_custom"])
+        #expect(unused == ["浅色（自定义）"])
+        // A saved one stays when it is not selected, with its edits.
+        editor = Self.saved(editor)
+        editor.set(Self.fontSize, to: "26")
+        editor.selectDarkTheme("plain")
+        #expect(editor.changesToSave.changes.map(\.key).contains("themes/dark_custom"))
+        #expect(editor.changesToSave.unusedCopies.isEmpty)
+    }
+
+    @Test func editsOfOlderVersionsAreAdopted() throws {
+        let copy: ConfigNode = ["name": "我的浅色 · 浅色／Light", "settings_customized": "true", "style": ["font": ["size": "18"]]]
+        let settings = Self.editor(entries: ["themes/scribe_personal_light": copy, "appearance/theme": "scribe_personal_light"]).settings
+        var edits = AppearanceEdits()
+        edits.stage("themes/scribe_personal_light/style/font/size", "26")
+        edits.stage("themes/scribe_personal_light/style/corner_radius", "4")
+        var editor = AppearanceEditor(settings: settings, edits: edits)
+        editor.adoptOlderEdits()
+        #expect(editor.edits.changes == [.set("themes/scribe_personal_light", copy.setting("style/font/size", to: "26").setting("style/corner_radius", to: "4"))])
+
+        // An edit that could not show is applied now.
+        edits = AppearanceEdits()
+        edits.stage(Self.fontSize, "26")
+        edits.stage("appearance/layout", "stacked")
+        edits.stage("appearance/line_spacing", "9")
+        editor = AppearanceEditor(settings: Self.editor().settings, edits: edits)
+        editor.adoptOlderEdits()
+        #expect(editor.appearance.light.candidateFont.pointSize == 26)
+        #expect(editor.appearance.dark?.candidateFont.pointSize == 26)
+        #expect(editor.appearance.light.layout == .stacked)
+        #expect(editor.appearance.light.lineSpacing == 9)
+        #expect(Set(editor.newCopies?.originals ?? []) == ["浅色", "深色"])
+        #expect(!editor.edits.pending.keys.contains(Self.fontSize))
+        editor.undoCopies()
+        #expect(editor.themes.allSatisfy { !$0.isCopy })
+    }
+
+    @Test func galleryShowsEachThemeAsIfSelected() {
+        var editor = Self.editor(["themes": ["wechat": Self.wechat]], schemaStyle: ["color_scheme": "plain", "line_spacing": "7"])
+        let gallery = editor.gallery
+        let light = gallery.appearance(of: "light")
+        #expect(light.light.colorSchemeID == "light")
+        #expect(light.dark?.colorSchemeID == "light")
+        #expect(light.light.lineSpacing == 7)
+        #expect(gallery.appearance(of: "wechat").dark?.colorSchemeID == "wechat:dark")
+        #expect(gallery.appearance(of: "native").light.isNative)
+        editor.selectDarkTheme("plain")
+        #expect(editor.gallery == gallery)
+        editor.set("appearance/corner_radius", to: "9")
+        #expect(editor.gallery != gallery)
+        #expect(editor.gallery.appearance(of: "light").light.cornerRadius == 9)
+    }
+}
+
+private extension PatchChange {
+    var key: String {
+        switch self {
+        case .set(let key, _), .remove(let key): key
+        }
+    }
+}
+
+/// A small generator with a seed, so a failure can be repeated.
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+extension AppearanceSettingsTests {
+    private static func fixture(_ custom: String?, in root: URL) throws -> (shared: URL, user: URL) {
+        let (shared, user) = try makeDirectories(in: root)
+        if let custom {
+            if custom.hasPrefix("squirrel") { try FileManager.default.removeItem(at: user.appending(path: "squirrel.yaml")) }
+            try FileManager.default.copyItem(
+                at: ConfigFixtures.directory.appending(path: "max-sample/\(custom)"), to: user.appending(path: custom))
+        }
+        return (shared, user)
+    }
+
+    /// Whatever is done on the page, a save gives what it showed.
+    @Test(arguments: [nil, "squirrel.custom.yaml", "scribe.custom.yaml"], [1, 2, 3])
+    func whatIsShownIsWhatIsSaved(custom: String?, seed: UInt64) throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "scribe-editor-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (shared, user) = try Self.fixture(custom, in: root)
+        func load() throws -> AppearanceEditor {
+            AppearanceEditor(settings: try AppearanceSettings.load(userDirectory: user, sharedDirectory: shared, schemaID: nil))
+        }
+        var random = Seeded(state: seed)
+        var editor = try load()
+        let keys = ScribeKeyMap.appearanceKeys.keys.sorted()
+        for _ in 0..<6 {
+            for _ in 0..<8 {
+                let theme = editor.themes.randomElement(using: &random)!
+                let path = keys.randomElement(using: &random)!
+                switch Int.random(in: 0..<12, using: &random) {
+                case 0: editor.selectTheme(theme.id)
+                case 1: editor.selectDarkTheme(Bool.random(using: &random) ? nil : theme.id)
+                case 2: editor.reset(path)
+                case 3: editor.undoCopies()
+                case 4: editor.themes.filter(\.isCopy).randomElement(using: &random).map { editor.deleteCopy($0.id) }
+                default:
+                    let values: [ConfigNode] = switch path {
+                    case "appearance/layout": ["linear", "stacked"]
+                    case "appearance/orientation": ["horizontal", "vertical"]
+                    case "appearance/status_message": ["long", "short", "mix"]
+                    case "appearance/candidate_format": ["%c %@ ", "[candidate]"]
+                    case "appearance/alpha": ["0.5", "1"]
+                    case _ where path.hasSuffix("/face"): ["PingFangSC-Regular", ""]
+                    case _ where ["true", "false"].contains(editor.row(path).value): ["true", "false"]
+                    default: ["1", "0.5", "16", "24"]
+                    }
+                    let value = values.randomElement(using: &random)!
+                    editor.set(path, to: value)
+                    let key = try #require(ScribeKeyMap.appearanceKeys[path]).key
+                    #expect(editor.appearance.light.shows(value, for: key), "\(path) \(value)")
+                    #expect(editor.appearance.dark?.shows(value, for: key) != false, "\(path)")
+                }
+            }
+            let (changes, _) = editor.changesToSave
+            guard !changes.isEmpty else { continue }
+            _ = try CustomPatchWriter(userDirectory: user, sharedDirectory: shared)
+                .save("scribe", changes: changes, expectedOriginal: editor.settings.customText)
+            let reloaded = try load()
+            #expect(reloaded.appearance == editor.appearance)
+            #expect(reloaded.lightThemeID == editor.lightThemeID)
+            for key in keys { #expect(reloaded.row(key).canReset == editor.row(key).canReset, "\(key)") }
+            editor = reloaded
+        }
+    }
+
+    /// A copy looks like its original, whichever of rime-ice's themes that is.
+    @Test func copiesLookLikeTheirOriginals() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "scribe-editor-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (shared, user) = try Self.fixture("scribe.custom.yaml", in: root)
+        let opened = AppearanceEditor(settings: try AppearanceSettings.load(userDirectory: user, sharedDirectory: shared, schemaID: nil))
+        let keys = ScribeKeyMap.appearanceKeys.keys.sorted()
+        var copied = 0
+        for theme in opened.themes where theme.origin != .native {
+            var editor = opened
+            editor.selectTheme(theme.id)
+            editor.selectDarkTheme(nil)
+            let before = editor
+            // Any key the theme sets, but one the fonts do not inherit if possible.
+            let own = keys.filter { !editor.row($0).copiesFirst.isEmpty }
+            guard let path = own.first(where: { !$0.contains("font/") }) ?? own.first else { continue }
+            copied += 1
+            let changed: ConfigNode = switch editor.row(path).value {
+            case "true": "false"
+            case "false": "true"
+            case "linear": "stacked"
+            case "stacked": "linear"
+            default: "37"
+            }
+            editor.set(path, to: changed)
+            #expect(editor.newCopies != nil, "\(theme.id) \(path)")
+            for key in keys where key != path && !(path == "appearance/font/size" && key.hasSuffix("/size")) {
+                #expect(editor.row(key).value == before.row(key).value, "\(theme.id) \(key)")
+                #expect(editor.row(key).darkValue == before.row(key).darkValue, "\(theme.id) \(key)")
+            }
+            #expect(editor.appearance.light.colors == before.appearance.light.colors, "\(theme.id)")
+            #expect(editor.appearance.dark?.colors == before.appearance.dark?.colors, "\(theme.id)")
+            #expect(editor.appearance.light.colorSpace == before.appearance.light.colorSpace)
+            #expect(editor.appearance.forcesLightAppearance == before.appearance.forcesLightAppearance)
+        }
+        #expect(copied > 3)
+    }
+}

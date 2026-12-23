@@ -76,3 +76,11 @@ func expectEdit(_ edit: PatchEdit, in text: String, gives expected: String,
         #expect(try edit.apply(to: result, sourceLocation: sourceLocation) == result, sourceLocation: sourceLocation)
     }
 }
+
+extension AppearanceSettings {
+    /// The value at a Scribe path: scribe.yaml's, or else Squirrel's at the
+    /// path it stands for.
+    func loadedValue(at scribePath: String) -> ConfigNode? {
+        scribe.node(at: scribePath) ?? ScribeKeyMap.squirrelPath(forScribe: scribePath).flatMap { squirrel.node(at: $0) }
+    }
+}

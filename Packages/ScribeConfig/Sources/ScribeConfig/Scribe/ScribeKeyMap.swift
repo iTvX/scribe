@@ -75,6 +75,12 @@ public enum ScribeKeyMap {
                  kind: .enumeration(StatusMessageType.allCases.map(\.rawValue))),
     ]
 
+    /// Every key of `appearance` but the two that choose themes, by path such
+    /// as "appearance/font/size", with whether a theme's `style` may set it too.
+    static let appearanceKeys: [String: (key: StyleKey, perTheme: Bool)] = Dictionary(
+        uniqueKeysWithValues: schemeStyleKeys.map { ("appearance/\($0.scribe)", ($0, true)) }
+            + globalStyleKeys.map { ("appearance/\($0.scribe)", ($0, false)) })
+
     static let themeMetadataKeys = [
         StyleKey(scribe: "name", squirrel: "name", kind: .string),
         StyleKey(scribe: "author", squirrel: "author", kind: .string),

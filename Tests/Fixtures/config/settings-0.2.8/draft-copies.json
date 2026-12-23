@@ -1,0 +1,32 @@
+{
+  "edits": {
+    "edits": {
+      "themes/scribe_personal_dark/style/font/size": {
+        "set": {
+          "_0": {
+            "scalar": {
+              "_0": "28"
+            }
+          }
+        }
+      },
+      "themes/scribe_personal_light/style/font/size": {
+        "set": {
+          "_0": {
+            "scalar": {
+              "_0": "28"
+            }
+          }
+        }
+      }
+    }
+  },
+  "fields": {
+    "appearance/font/size": {
+      "maximum": 200,
+      "minimum": 1,
+      "text": "28"
+    }
+  },
+  "original": "# Max's sample in Scribe's format, the same skins as squirrel.custom.yaml next\n# to this file: one theme with a light and a dark palette. The values match\n# maxSampleScribe in Packages/ScribeConfig/Tests/ScribeConfigTests/Support/MaxSample.swift.\npatch:\n  appearance/theme: scribe_personal_light\n  app_options/com.googlecode.iterm2:\n    ascii_mode: false\n  themes/wechat:\n    name: 微信键盘\n    style:\n      layout: linear\n      padding: { horizontal: 8, vertical: 0 }\n      corner_radius: 5\n      font: { face: PingFangSC-Regular, size: 16 }\n      label_font: { size: 12 }\n      inline_preedit: true\n      candidate_format: \"%c %@ \"\n    light:\n      background: \"#FFFFFF\"\n      preedit_text: \"#424242\"\n      highlight_background: \"#00B175\"\n      highlight_text: \"#FFFFFF\"\n      comment: \"#999999\"\n    dark:\n      background: \"#2D2D2D\"\n      preedit_text: \"#BDBDBD\"\n      candidate_text: \"#E0E0E0\"\n      label: \"#8C8C8C\"\n      highlight_background: \"#00B175\"\n      highlight_text: \"#FFFFFF\"\n      comment: \"#8C8C8C\"\n  appearance/dark_theme: scribe_personal_dark\n  themes/scribe_personal_dark:\n    light:\n      background: \"#2D2D2D\"\n      candidate_text: \"#E0E0E0\"\n      comment: \"#8C8C8C\"\n      highlight_background: \"#00B175\"\n      highlight_text: \"#FFFFFF\"\n      label: \"#8C8C8C\"\n      preedit_text: \"#BDBDBD\"\n    name: \"我的深色 · 微信键盘\"\n    settings_customized: true\n    style:\n      candidate_format: \"%c %@ \"\n      corner_radius: 5\n      font:\n        face: PingFangSC-Regular\n        size: 26\n      inline_preedit: true\n      label_font:\n        size: 12\n      layout: linear\n      padding:\n        horizontal: 8\n        vertical: 0\n  themes/scribe_personal_light:\n    light:\n      background: \"#FFFFFF\"\n      comment: \"#999999\"\n      highlight_background: \"#00B175\"\n      highlight_text: \"#FFFFFF\"\n      preedit_text: \"#424242\"\n    name: \"我的浅色 · 微信键盘\"\n    settings_customized: true\n    style:\n      candidate_format: \"%c %@ \"\n      corner_radius: 5\n      font:\n        face: PingFangSC-Regular\n        size: 26\n      inline_preedit: true\n      label_font:\n        size: 12\n      layout: linear\n      padding:\n        horizontal: 8\n        vertical: 0\n"
+}

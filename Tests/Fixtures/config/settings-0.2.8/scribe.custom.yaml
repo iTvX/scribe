@@ -1,0 +1,78 @@
+# Max's sample in Scribe's format, the same skins as squirrel.custom.yaml next
+# to this file: one theme with a light and a dark palette. The values match
+# maxSampleScribe in Packages/ScribeConfig/Tests/ScribeConfigTests/Support/MaxSample.swift.
+patch:
+  appearance/theme: scribe_personal_light
+  app_options/com.googlecode.iterm2:
+    ascii_mode: false
+  themes/wechat:
+    name: 微信键盘
+    style:
+      layout: linear
+      padding: { horizontal: 8, vertical: 0 }
+      corner_radius: 5
+      font: { face: PingFangSC-Regular, size: 16 }
+      label_font: { size: 12 }
+      inline_preedit: true
+      candidate_format: "%c %@ "
+    light:
+      background: "#FFFFFF"
+      preedit_text: "#424242"
+      highlight_background: "#00B175"
+      highlight_text: "#FFFFFF"
+      comment: "#999999"
+    dark:
+      background: "#2D2D2D"
+      preedit_text: "#BDBDBD"
+      candidate_text: "#E0E0E0"
+      label: "#8C8C8C"
+      highlight_background: "#00B175"
+      highlight_text: "#FFFFFF"
+      comment: "#8C8C8C"
+  appearance/dark_theme: scribe_personal_dark
+  themes/scribe_personal_dark:
+    light:
+      background: "#2D2D2D"
+      candidate_text: "#E0E0E0"
+      comment: "#8C8C8C"
+      highlight_background: "#00B175"
+      highlight_text: "#FFFFFF"
+      label: "#8C8C8C"
+      preedit_text: "#BDBDBD"
+    name: "我的深色 · 微信键盘"
+    settings_customized: true
+    style:
+      candidate_format: "%c %@ "
+      corner_radius: 5
+      font:
+        face: PingFangSC-Regular
+        size: 26
+      inline_preedit: true
+      label_font:
+        size: 12
+      layout: linear
+      padding:
+        horizontal: 8
+        vertical: 0
+  themes/scribe_personal_light:
+    light:
+      background: "#FFFFFF"
+      comment: "#999999"
+      highlight_background: "#00B175"
+      highlight_text: "#FFFFFF"
+      preedit_text: "#424242"
+    name: "我的浅色 · 微信键盘"
+    settings_customized: true
+    style:
+      candidate_format: "%c %@ "
+      corner_radius: 5
+      font:
+        face: PingFangSC-Regular
+        size: 26
+      inline_preedit: true
+      label_font:
+        size: 12
+      layout: linear
+      padding:
+        horizontal: 8
+        vertical: 0

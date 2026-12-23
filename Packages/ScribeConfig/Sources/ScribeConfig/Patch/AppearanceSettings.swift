@@ -24,6 +24,9 @@ public struct AppearanceSettings: Equatable, Sendable {
     public var customText: String?
     /// The patch keys of scribe.custom.yaml; empty without a file.
     public var customKeys: [String]
+    /// The values those keys were written with, where the file could be read
+    /// entry by entry: what removing a more specific entry uncovers.
+    var customEntries: [String: ConfigNode]
     /// Why scribe.custom.yaml cannot be edited, such as `.notUTF8`.
     public var editProblem: PatchSaveError?
     public var themes: [ThemeInfo]
@@ -35,14 +38,15 @@ public struct AppearanceSettings: Equatable, Sendable {
     /// `written` is scribe.yaml as the user wrote it, for the diagnostics;
     /// it defaults to `scribe`.
     public init(squirrel: ConfigNode, scribe: ConfigNode, schemaStyle: ConfigNode? = nil, customText: String? = nil,
-                customKeys: [String] = [], editProblem: PatchSaveError? = nil, written: ConfigNode? = nil,
-                conversion: ScribeConversion? = nil) {
+                customKeys: [String] = [], customEntries: [String: ConfigNode] = [:], editProblem: PatchSaveError? = nil,
+                written: ConfigNode? = nil, conversion: ScribeConversion? = nil) {
         self.conversion = conversion
         self.squirrel = squirrel
         self.scribe = scribe
         self.schemaStyle = schemaStyle
         self.customText = customText
         self.customKeys = customKeys
+        self.customEntries = customEntries
         self.editProblem = editProblem
         themes = availableThemes(scribe: scribe, squirrel: squirrel)
         diagnostics = ConfigDiagnostics.check(scribe: written ?? scribe, squirrel: squirrel)
@@ -75,26 +79,25 @@ public struct AppearanceSettings: Equatable, Sendable {
         // librime drops null values when it applies a patch, so an unquoted
         // "#RRGGBB" (a YAML comment) leaves no trace in the deployed config.
         // The diagnostics see the entries as written.
-        let written = writtenEntries(of: custom.text ?? "", engine: engine).reduce(deployed.1) { config, entry in
+        let entries = writtenEntries(of: custom.text ?? "", engine: engine)
+        let written = entries.filter { !$0.key.hasSuffix("/+") && !$0.key.hasSuffix("/=") }.reduce(deployed.1) { config, entry in
             config.setting(entry.key, to: entry.value)
         }
         return AppearanceSettings(squirrel: deployed.0, scribe: deployed.1, schemaStyle: deployed.2, customText: custom.text,
                                   customKeys: custom.keys,
+                                  customEntries: Dictionary(entries.map { ($0.key, $0.value) }, uniquingKeysWith: { _, last in last }),
                                   editProblem: custom.problem ?? CustomFile.syntaxError(userDirectory: userDirectory, configID: "squirrel", engine: engine),
-                                  written: written,
-                                  conversion: deployed.3)
+                                  written: written, conversion: deployed.3)
     }
 
-    /// The patch entries of a custom file with plain map paths, each value
-    /// parsed from its own lines: librime paths cannot address a patch key
-    /// that contains "/".
+    /// The patch entries of a custom file with map paths, "/+" and "/="
+    /// included, each value parsed from its own lines: librime paths cannot
+    /// address a patch key that contains "/".
     @MainActor
     static func writtenEntries(of text: String, engine: LibrimeEngine) -> [(key: String, value: ConfigNode)] {
         guard let document = try? PatchDocument(parsing: text) else { return [] }
         return document.entries.compactMap { entry in
-            guard !entry.key.hasPrefix("__"), !entry.key.contains("@"),
-                  !entry.key.hasSuffix("/+"), !entry.key.hasSuffix("/=")
-            else { return nil }
+            guard !entry.key.hasPrefix("__"), !entry.key.contains("@") else { return nil }
             let keyLine = document.lines[entry.start].content
             var lines = ["v" + keyLine.dropFirst(entry.indent + entry.rawKey.count)]
             if entry.end > entry.start {
@@ -106,12 +109,13 @@ public struct AppearanceSettings: Equatable, Sendable {
         }
     }
 
-    /// scribe.yaml with pending edits applied at their Scribe paths; a nil
-    /// value removes. scribe.yaml itself sets no `appearance` value, so a
-    /// removed entry falls back to Squirrel's.
+    /// scribe.yaml with pending edits applied at their Scribe paths, as saving
+    /// them deploys it. A nil value removes the entry, which uncovers what a
+    /// wider entry such as `appearance` says there; scribe.yaml itself sets no
+    /// `appearance` value, so otherwise Squirrel's applies again.
     public func scribe(with pending: [String: ConfigNode?]) -> ConfigNode {
         pending.keys.sorted().reduce(scribe) { config, path in
-            if let value = pending[path] ?? nil {
+            if let value = (pending[path] ?? nil) ?? uncoveredValue(at: path, with: pending) {
                 config.setting(path, to: value)
             } else {
                 config.removing(path)
@@ -119,11 +123,41 @@ public struct AppearanceSettings: Equatable, Sendable {
         }
     }
 
+    /// What the nearest wider entry of scribe.custom.yaml has at a path.
+    /// librime applies the entries in key order, so the longest key wins, and
+    /// of the same map first "/=", then "/+", then the plain key.
+    private func uncoveredValue(at path: String, with pending: [String: ConfigNode?]) -> ConfigNode? {
+        /// Nil also for an entry that is itself about to be removed.
+        func entry(_ key: String) -> ConfigNode? { pending[key] ?? customEntries[key] }
+        var ancestor = path[...]
+        while let slash = ancestor.lastIndex(of: "/") {
+            ancestor = ancestor[..<slash]
+            let rest = String(path[path.index(after: slash)...])
+            if let replaced = entry("\(ancestor)/=") { return replaced.node(at: rest) }
+            if let merged = entry("\(ancestor)/+")?.node(at: rest) { return merged }
+            if let plain = entry(String(ancestor)) { return plain.node(at: rest) }
+        }
+        return nil
+    }
+
     /// The themes with pending edits applied at Scribe paths (nil value = remove), schema style on top.
     public func appearance(with pending: [String: ConfigNode?] = [:]) -> Appearance {
-        let edited = scribe(with: pending)
-        guard let schemaStyle else { return Appearance(squirrel: squirrel, scribe: edited) }
-        return Appearance(squirrel: squirrel, scribe: edited, schema: ConfigNode.map(["style": schemaStyle]))
+        appearance(ofEdited: scribe(with: pending))
+    }
+
+    /// The themes of an edited scribe.yaml, reading only the themes selected:
+    /// serving all of them as presets is most of the work.
+    func appearance(ofEdited scribe: ConfigNode) -> Appearance {
+        var used: [String: ConfigNode] = ["appearance": scribe.node(at: "appearance") ?? .null]
+        let selected = ["color_scheme", "color_scheme_dark"].flatMap { key in
+            [squirrel.string(at: "style/\(key)"), schemaStyle?.string(at: key)]
+        } + [scribe.string(at: "appearance/theme"), scribe.string(at: "appearance/dark_theme")]
+        if case .map(let themes)? = scribe.node(at: "themes") {
+            let ids = Set(selected.compactMap(\.self).map { $0.hasSuffix(":dark") ? String($0.dropLast(5)) : $0 })
+            used["themes"] = .map(themes.filter { ids.contains($0.key) })
+        }
+        guard let schemaStyle else { return Appearance(squirrel: squirrel, scribe: ConfigNode.map(used)) }
+        return Appearance(squirrel: squirrel, scribe: ConfigNode.map(used), schema: ConfigNode.map(["style": schemaStyle]))
     }
 
     public func provenance(of scribePath: String) -> KeyProvenance {
@@ -134,51 +168,6 @@ public struct AppearanceSettings: Equatable, Sendable {
             return .insideEntry(ancestor)
         }
         return .squirrelOrDefault
-    }
-
-    /// Whether the active schema's `style` sets the key, which wins over
-    /// scribe.yaml in that schema.
-    public func isOverriddenBySchema(_ scribePath: String) -> Bool {
-        guard let schemaStyle,
-              let squirrelPath = ScribeKeyMap.squirrelPath(forScribe: scribePath), squirrelPath.hasPrefix("style/")
-        else { return false }
-        return schemaStyle.node(at: String(squirrelPath.dropFirst("style/".count))) != nil
-    }
-
-    /// The colour schemes of the current light and dark themes that set the
-    /// key themselves, such as "wechat" and "wechat:dark". A theme's own
-    /// value wins over `appearance`, so editing it shows only in other themes.
-    public func themesSetting(_ scribePath: String, with pending: [String: ConfigNode?] = [:]) -> [String] {
-        guard scribePath.hasPrefix("appearance/"),
-              let presetPath = ScribeKeyMap.squirrelPath(forScribe: "themes/x/style/\(scribePath.dropFirst("appearance/".count))"),
-              presetPath.hasPrefix("preset_color_schemes/x/")
-        else { return [] }
-        let key = presetPath.dropFirst("preset_color_schemes/x/".count)
-        let appearance = appearance(with: pending)
-        let merged = MergedConfigSource(squirrel: squirrel, scribe: scribe(with: pending))
-        var ids: [String] = []
-        for theme in [appearance.light, appearance.dark].compactMap(\.self) where !theme.isNative {
-            guard let id = theme.colorSchemeID, !ids.contains(id) else { continue }
-            let path = "preset_color_schemes/\(id)/\(key)"
-            if merged.string(at: path) != nil || merged.mapKeys(at: path) != nil {
-                ids.append(id)
-            }
-        }
-        return ids
-    }
-
-    /// The value at a Scribe path before any edit: scribe.yaml's, or else
-    /// Squirrel's at the path it stands for.
-    public func loadedValue(at scribePath: String) -> ConfigNode? {
-        effectiveValue(at: scribePath, with: [:])
-    }
-
-    /// As `loadedValue(at:)`, with pending edits applied.
-    public func effectiveValue(at scribePath: String, with pending: [String: ConfigNode?]) -> ConfigNode? {
-        if let value = scribe(with: pending).node(at: scribePath) {
-            return value
-        }
-        return ScribeKeyMap.squirrelPath(forScribe: scribePath).flatMap { squirrel.node(at: $0) }
     }
 }
 
@@ -200,17 +189,23 @@ public struct AppearanceEdits: Equatable, Sendable, Codable {
         edits.mapValues { if case .set(let value) = $0 { value } else { nil } }
     }
 
-    /// Stages a value; setting a path back to what was loaded drops its edit.
-    public mutating func set(_ path: String, to value: ConfigNode, loaded settings: AppearanceSettings) {
-        if value.sameValue(as: settings.loadedValue(at: path)) {
-            edits.removeValue(forKey: path)
-        } else {
-            edits[path] = .set(value)
-        }
+    /// Whether the path itself has an edit.
+    func contains(_ path: String) -> Bool { edits[path] != nil }
+
+    /// Whether the path has a value waiting, not a removal.
+    func sets(_ path: String) -> Bool {
+        if case .set = edits[path] { true } else { false }
     }
 
+    mutating func stage(_ path: String, _ value: ConfigNode) { edits[path] = .set(value) }
+    mutating func stageRemoval(_ path: String) { edits[path] = .remove }
+    mutating func drop(_ path: String) { edits.removeValue(forKey: path) }
+
+    /// Puts one path back to its state in `other`.
+    mutating func restore(_ path: String, from other: AppearanceEdits) { edits[path] = other.edits[path] }
+
     /// 恢复默认: stages removing the path's own entry, or drops a pending value.
-    public mutating func reset(_ path: String, loaded settings: AppearanceSettings) {
+    mutating func reset(_ path: String, loaded settings: AppearanceSettings) {
         if settings.provenance(of: path) == .ownEntry {
             edits[path] = .remove
         } else {
@@ -218,33 +213,11 @@ public struct AppearanceEdits: Equatable, Sendable, Codable {
         }
     }
 
-    public mutating func discard() {
-        edits = [:]
-    }
-
     /// One change per path, in path order.
     public var changes: [PatchChange] {
-        var result: [PatchChange] = []
-        for path in edits.keys.sorted() {
-            // Creating a personal theme then editing one of its fields must
-            // validate the final whole theme, not the superseded original.
-            if let index = result.firstIndex(where: {
-                if case .set(let parent, _) = $0 { return path.hasPrefix(parent + "/") }
-                return false
-            }), case .set(let parent, let node) = result[index] {
-                let child = String(path.dropFirst(parent.count + 1))
-                switch edits[path] {
-                case .set(let value): result[index] = .set(parent, node.setting(child, to: value))
-                case .remove, nil: result[index] = .set(parent, node.removing(child))
-                }
-                continue
-            }
-            switch edits[path] {
-            case .set(let value): result.append(.set(path, value))
-            case .remove, nil: result.append(.remove(path))
-            }
+        edits.keys.sorted().map { path in
+            if case .set(let value) = edits[path] { .set(path, value) } else { .remove(path) }
         }
-        return result
     }
 
     /// A number written minimally: "16", "0.85".

@@ -55,11 +55,6 @@ struct AppearanceSettingsTests {
         #expect(settings.provenance(of: "appearance/theme") == .ownEntry)
         #expect(settings.provenance(of: "themes/wechat/style/font/size") == .insideEntry("themes/wechat"))
         #expect(settings.provenance(of: "appearance/font/size") == .squirrelOrDefault)
-        // The wechat theme sets its own font size and layout; status messages are not per theme.
-        #expect(settings.themesSetting("appearance/font/size") == ["wechat", "wechat:dark"])
-        #expect(settings.themesSetting("appearance/layout") == ["wechat", "wechat:dark"])
-        #expect(settings.themesSetting("appearance/status_message").isEmpty)
-        #expect(settings.themesSetting("appearance/font/size", with: ["appearance/theme": "lost_temple", "appearance/dark_theme": "lost_temple"]).isEmpty)
 
         // The preview matches what librime deploys once the same entries are written.
         let pending: [String: ConfigNode?] = [
@@ -93,10 +88,6 @@ struct AppearanceSettingsTests {
             .write(to: user.appending(path: "build/styled.schema.yaml"))
         let styled = try load("styled")
         #expect(styled.schemaStyle == ["font_point": "20", "color_scheme": "lost_temple"])
-        #expect(styled.isOverriddenBySchema("appearance/font/size"))
-        #expect(styled.isOverriddenBySchema("appearance/theme"))
-        #expect(!styled.isOverriddenBySchema("appearance/layout"))
-        #expect(!settings.isOverriddenBySchema("appearance/font/size"))
         #expect(styled.appearance().light.colorSchemeID == "lost_temple")
         #expect(styled.appearance(with: ["appearance/theme": "native"]).light.colorSchemeID == "lost_temple")
 

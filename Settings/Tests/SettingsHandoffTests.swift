@@ -6,7 +6,7 @@ import Testing
 struct SettingsHandoffTests {
     @Test(arguments: ["-", "12x", "12.3.4", "NaN", "", "999"])
     func incompleteNumbersStayAsDrafts(_ text: String) {
-        #expect(!SettingsFieldDraft(text: text, minimum: 1, maximum: 200).isValid)
+        #expect(LooksField.field("appearance/font/size")?.read(text) == .problem("「候选字号」要填 1 到 200 之间的数字"))
     }
 
     @Test func roundTripRetainsEveryDraftWithoutSaving() throws {
@@ -16,9 +16,10 @@ struct SettingsHandoffTests {
         old.defaults.schemaItems[0].node = ["schema": "scribe_test", "case": .null]
         old.defaults.hotkeys = ["Control+Shift+j"]
         old.defaults.setSwitchKey("Shift_L", to: "commit_code")
-        old.looks.personalize()
+        old.looks.selectDarkTheme("aqua")
+        old.looks.set("appearance/candidate_format", "[candidate]")
         old.looks.setField("appearance/font/face", text: "Helvetica, ")
-        old.looks.setField("appearance/font/size", text: "-", range: 1...200)
+        old.looks.setField("appearance/font/size", text: "-")
         old.looks.reset("appearance/status_message")
         old.session.selection = .looks
         old.session.recipe = "iDvel/rime-ice:others/recipes/full"

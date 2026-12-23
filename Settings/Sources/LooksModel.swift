@@ -4,6 +4,10 @@ import ScribeConfig
 
 /// 外观: the candidate window settings in scribe.custom.yaml. Never writes
 /// squirrel.custom.yaml.
+///
+/// `AppearanceEditor` decides where an edit goes; this adds typed text, what
+/// the page says, loading and saving. Everything a view reads is stored and
+/// changes at most once per edit.
 @MainActor @Observable
 final class LooksModel {
     let directories: SettingsDirectories
@@ -15,31 +19,60 @@ final class LooksModel {
     private(set) var schemaID: String?
     private(set) var schemaName: String?
     private(set) var status: SaveStatus?
-    private(set) var edits = AppearanceEdits()
-    private(set) var fieldDrafts: [String: SettingsFieldDraft] = [:]
     /// Set when a conversion found the file changed: the page reloads when it opens again.
     private(set) var needsReload = false
+
+    /// The light and dark looks with the edits applied, as a save gives them.
+    private(set) var preview: Appearance?
+    /// By path: `LooksField.all`, "appearance/theme" and "appearance/dark_theme".
+    private(set) var rows: [String: LooksRow] = [:]
+    /// The themes to choose from, unsaved copies included.
+    private(set) var themes: [ThemeInfo] = []
+    /// That an edit just made copies of themes, until it is dismissed, saved
+    /// or another theme is selected. `undoCopies` takes them back.
+    private(set) var copyNotice: String?
+    private(set) var hasEdits = false
+    /// The fields whose text cannot be saved, in page order.
+    private(set) var invalidFields: [LooksField] = []
+    /// The offer when Squirrel-format settings could move to scribe.custom.yaml.
+    private(set) var conversionOffer: ConversionOffer?
+
+    /// Each theme's looks as if it were selected; see `updateThumbnails`.
+    private(set) var thumbnails: [String: Appearance] = [:]
+    /// Changes when the thumbnails are out of date, not when another theme is selected.
+    private(set) var thumbnailVersion = 0
+
+    private var editor: AppearanceEditor?
+    /// What was typed, where it is not simply the value: text that cannot be
+    /// saved, or another way to write it such as "16.".
+    private(set) var fieldDrafts: [String: SettingsFieldDraft] = [:]
+    /// The typed text from before the edit that made the latest copies.
+    @ObservationIgnored private var draftsBeforeCopies: [String: SettingsFieldDraft] = [:]
+    /// Whether `status` is about `invalidFields`, and goes when they do.
+    @ObservationIgnored private var statusIsAboutFields = false
+    @ObservationIgnored private var gallery: ThemeGallery?
+
+    static let themePath = "appearance/theme"
+    static let darkThemePath = "appearance/dark_theme"
 
     init(directories: SettingsDirectories) {
         self.directories = directories
     }
 
-    /// The themes with the pending edits applied.
-    var preview: Appearance? {
-        settings?.appearance(with: edits.pending)
-    }
-
-    var hasEdits: Bool { !edits.isEmpty || !fieldDrafts.isEmpty }
-    var hasInvalidFields: Bool { fieldDrafts.values.contains { !$0.isValid } }
+    var edits: AppearanceEdits { editor?.edits ?? AppearanceEdits() }
+    var hasInvalidFields: Bool { !invalidFields.isEmpty }
 
     func load(activeSchema: String?, schemaName: String?) {
         schemaID = activeSchema
         self.schemaName = schemaName
         status = nil
-        edits.discard()
+        statusIsAboutFields = false
         fieldDrafts = [:]
+        editor = nil
+        settings = nil
+        conversionOffer = nil
+        defer { refresh() }
         guard let shared = directories.shared else {
-            settings = nil
             loadError = "找不到中书，没法读取和校验外观"
             readOnlyReason = loadError
             emit("Appearance load failed: Scribe not found")
@@ -48,9 +81,14 @@ final class LooksModel {
         do {
             let settings = try AppearanceSettings.load(userDirectory: directories.user, sharedDirectory: shared, schemaID: activeSchema)
             self.settings = settings
+            let editor = AppearanceEditor(settings: settings)
+            self.editor = editor
+            conversionOffer = settings.conversion.flatMap {
+                $0.isEmpty ? nil : ConversionOffer(conversion: $0, themes: settings.themes)
+            }
             loadError = nil
             readOnlyReason = settings.editProblem.map { DefaultsModel.message(for: $0, file: "scribe.custom.yaml") }
-            let appearance = settings.appearance()
+            let appearance = editor.appearance
             emit(
                 "Appearance loaded: \(settings.themes.count) themes; light \(appearance.light.colorSchemeID ?? "native")"
                     + "; dark \(appearance.dark?.colorSchemeID ?? "none"); diagnostics \(settings.diagnostics.count)"
@@ -60,97 +98,214 @@ final class LooksModel {
                     + (readOnlyReason.map { "; read-only: \($0)" } ?? "")
                     + "; live \(directories.isLive)")
         } catch {
-            settings = nil
             loadError = DefaultsModel.message(for: error, file: "scribe.custom.yaml")
             readOnlyReason = loadError
             emit("Appearance load failed: \(error)")
         }
     }
 
-    // MARK: - Edits
+    // MARK: - What the page shows
 
-    func set(_ path: String, _ value: ConfigNode) {
-        guard let settings, readOnlyReason == nil else { return }
-        let previous = edits
-        for target in settings.editableStylePaths(for: path, with: edits.pending) {
-            edits.set(target, to: value, loaded: settings)
+    func row(_ path: String) -> LooksRow {
+        rows[path] ?? LooksRow(value: "", text: "", isEdited: false, canReset: false, notes: [])
+    }
+
+    /// The light theme's ID.
+    var lightThemeID: String { row(Self.themePath).value }
+    /// The dark theme's ID; nil when it follows the light theme.
+    var darkThemeID: String? {
+        let id = row(Self.darkThemePath).value
+        return id.isEmpty ? nil : id
+    }
+
+    /// Works out what the views read, after every change.
+    private func refresh() {
+        guard let editor else {
+            preview = nil
+            rows = [:]
+            themes = []
+            copyNotice = nil
+            hasEdits = false
+            invalidFields = []
+            gallery = nil
+            thumbnails = [:]
+            return
         }
-        if edits != previous { status = nil }
-    }
-
-    /// 恢复默认, or 跟随浅色主题 for the dark theme.
-    func reset(_ path: String) {
-        fieldDrafts.removeValue(forKey: path)
-        guard let settings, readOnlyReason == nil else { return }
-        for target in settings.editableStylePaths(for: path, with: edits.pending) {
-            edits.reset(target, loaded: settings)
+        var rows: [String: LooksRow] = [:]
+        for path in LooksField.all.map(\.path) + [Self.themePath, Self.darkThemePath] {
+            let state = editor.row(path)
+            var row = LooksRow(value: state.value, darkValue: state.darkValue, text: state.value,
+                               isEdited: state.isEdited, canReset: state.canReset && readOnlyReason == nil, notes: notes(for: path, state))
+            row.lockReason = state.lock.map(lockReason)
+            if let field = LooksField.field(path) {
+                row.text = field.text(for: state.value)
+                if let draft = fieldDrafts[path] {
+                    switch field.read(draft.text) {
+                    case .problem(let problem):
+                        row.problem = problem
+                        row.text = draft.text
+                        row.isEdited = true
+                        row.canReset = true
+                    case .value(let value) where state.darkValue == nil && Self.isSame(value, state.value, in: field):
+                        row.text = draft.text
+                    case .value:
+                        // Never a number that is not in effect.
+                        fieldDrafts.removeValue(forKey: path)
+                    }
+                }
+            }
+            rows[path] = row
         }
-        status = nil
+        self.rows = rows
+        preview = editor.appearance
+        if themes != editor.themes { themes = editor.themes }
+        invalidFields = LooksField.all.filter { rows[$0.path]?.problem != nil }
+        hasEdits = !editor.edits.isEmpty || !invalidFields.isEmpty
+        if editor.newCopies == nil { copyNotice = nil }
+        if statusIsAboutFields, invalidFields.isEmpty {
+            status = nil
+            statusIsAboutFields = false
+        }
+        // 已保存 is about the last save; an error stays until the next one.
+        if hasEdits, status?.isError == false { status = nil }
+        if gallery != editor.gallery {
+            gallery = editor.gallery
+            thumbnailVersion += 1
+        }
     }
 
-    func isEdited(_ path: String) -> Bool {
-        settings?.editableStylePaths(for: path, with: edits.pending).contains { edits.pending.keys.contains($0) } ?? false
+    private static func isSame(_ a: String, _ b: String, in field: LooksField) -> Bool {
+        if case .candidateFormat = field.kind { return CandidateFormat(a) == CandidateFormat(b) }
+        return a == b
     }
 
-    /// The raw value at a Scribe path, edits included, such as a theme ID.
-    func value(at path: String) -> String? {
-        guard let settings, case .scalar(let value) = settings.effectiveValue(at: path, with: edits.pending) else { return nil }
-        return value
+    private func lockReason(_ lock: AppearanceEditor.Lock) -> String {
+        let schema = schemaName ?? schemaID ?? ""
+        return switch lock {
+        case .schemaSetsKey: "当前方案「\(schema)」自己设了这一项"
+        case .schemaChoosesTheme: "当前方案「\(schema)」指定了主题，主题自己设了这一项"
+        }
     }
 
-    /// Why a control may not show what is set, or where it is set.
-    func notes(for path: String) -> [String] {
-        guard let settings else { return [] }
+    private func notes(for path: String, _ row: AppearanceEditor.Row) -> [String] {
         var notes: [String] = []
-        if case .insideEntry(let entry) = settings.provenance(of: path) {
+        if case .insideEntry(let entry)? = settings?.provenance(of: path) {
             notes.append("在 scribe.custom.yaml 的 \(entry) 里设置")
         }
-        let targets = settings.editableStylePaths(for: path, with: edits.pending)
-        if targets != [path] { return notes }
-        if settings.isOverriddenBySchema(path) {
-            notes.append("当前方案（\(schemaName ?? schemaID ?? "")）自带这一项，修改不会在这个方案里生效")
-        }
-        let themes = settings.themesSetting(path, with: edits.pending).map { id in
-            let base = id.hasSuffix(":dark") ? String(id.dropLast(":dark".count)) : id
-            return settings.themes.first { $0.id == base }?.name ?? base
-        }
-        let names = themes.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        if !names.isEmpty {
-            notes.append("当前主题（\(names.joined(separator: "、"))）自带这一项，修改只在别的主题里生效")
+        if row.lock == nil, !row.copiesFirst.isEmpty {
+            notes.append("当前主题\(Self.quoted(row.copiesFirst))自己设了这一项，修改时会自动建立自定义副本，原主题不变")
         }
         return notes
     }
 
-    /// Whether 恢复默认 applies: scribe.custom.yaml has exactly this entry.
-    func canReset(_ path: String) -> Bool {
-        guard let settings, readOnlyReason == nil else { return false }
-        return settings.editableStylePaths(for: path, with: edits.pending).contains {
-            settings.provenance(of: $0) == .ownEntry || edits.pending.keys.contains($0)
+    private static func quoted(_ names: [String]) -> String {
+        names.map { "「\($0)」" }.joined(separator: "和")
+    }
+
+    // MARK: - Edits
+
+    /// Everything that changes the editor goes through here, with the text
+    /// that was typed, if any.
+    private func edit(typing draft: (path: String, text: SettingsFieldDraft)? = nil, _ change: (inout AppearanceEditor) -> Void) {
+        guard var editor, readOnlyReason == nil else { return }
+        let copies = editor.newCopies
+        change(&editor)
+        self.editor = editor
+        if let made = editor.newCopies, made != copies {
+            draftsBeforeCopies = fieldDrafts
+            noteCopies(of: made.originals)
+        }
+        if let draft { fieldDrafts[draft.path] = draft.text }
+        refresh()
+    }
+
+    private func noteCopies(of originals: [String]) {
+        copyNotice = "已为\(Self.quoted(originals))建立自定义副本，原主题不变"
+    }
+
+    /// Sets a style setting to a config value, or a theme by its ID. The edit
+    /// shows at once in both looks: what a selected theme sets itself is
+    /// changed in a copy of it. Values the page does not offer are ignored.
+    func set(_ path: String, _ value: ConfigNode) {
+        guard case .scalar(let text) = value else { return }
+        switch path {
+        case Self.themePath: selectTheme(text)
+        case Self.darkThemePath: selectDarkTheme(text.isEmpty ? nil : text)
+        default:
+            guard let field = LooksField.field(path), field.accepts(text), row(path).lockReason == nil else { return }
+            fieldDrafts.removeValue(forKey: path)
+            edit { $0.set(path, to: value) }
         }
     }
 
-    var availableThemes: [ThemeInfo] {
-        guard let settings else { return [] }
-        return AppearanceSettings(squirrel: settings.squirrel, scribe: settings.scribe(with: edits.pending)).themes
-    }
-
-    var canPersonalize: Bool {
-        guard let settings, readOnlyReason == nil else { return false }
-        return !settings.personalThemeChanges(with: edits.pending).isEmpty
-    }
-
-    var isPersonalized: Bool {
-        guard let settings, let preview else { return false }
-        return settings.isPersonalTheme(preview.light.colorSchemeID, with: edits.pending)
-            || settings.isPersonalTheme(preview.dark?.colorSchemeID, with: edits.pending)
-    }
-
-    func personalize() {
-        guard let settings, readOnlyReason == nil else { return }
-        for change in settings.personalThemeChanges(with: edits.pending) {
-            if case .set(let path, let value) = change { edits.set(path, to: value, loaded: settings) }
+    /// Takes what is in a text field, finished or not. Text that stands for
+    /// nothing stays in the field, with `LooksRow.problem`, and changes no value.
+    func setField(_ path: String, text: String) {
+        guard let field = LooksField.field(path), row(path).lockReason == nil, readOnlyReason == nil else { return }
+        var draft = SettingsFieldDraft(text: text)
+        if case .number(let range) = field.kind { (draft.minimum, draft.maximum) = (range.lowerBound, range.upperBound) }
+        fieldDrafts.removeValue(forKey: path)
+        edit(typing: (path, draft)) { editor in
+            if case .value(let value) = field.read(text) { editor.set(path, to: .scalar(value)) }
         }
-        status = nil
+    }
+
+    /// 恢复默认: without the user's own value, also one only typed.
+    func reset(_ path: String) {
+        guard readOnlyReason == nil else { return }
+        let isTheme = path == Self.themePath || path == Self.darkThemePath
+        if isTheme { fieldDrafts = [:] } else { fieldDrafts.removeValue(forKey: path) }
+        edit { $0.reset(path) }
+    }
+
+    func selectTheme(_ id: String) {
+        guard id != lightThemeID, readOnlyReason == nil else { return }
+        fieldDrafts = [:]
+        edit { $0.selectTheme(id) }
+    }
+
+    /// Nil is 跟随浅色主题.
+    func selectDarkTheme(_ id: String?) {
+        guard id != darkThemeID, readOnlyReason == nil else { return }
+        fieldDrafts = [:]
+        edit { $0.selectDarkTheme(id) }
+    }
+
+    /// 撤销 in the notice: as before the edit that made the copies.
+    func undoCopies() {
+        guard copyNotice != nil, readOnlyReason == nil else { return }
+        fieldDrafts = draftsBeforeCopies
+        edit { $0.undoCopies() }
+    }
+
+    func dismissCopyNotice() {
+        copyNotice = nil
+    }
+
+    /// Whether 删除 applies to a theme: a copy the user's edits made.
+    func canDeleteCopy(_ id: String) -> Bool {
+        readOnlyReason == nil && editor?.canDeleteCopy(id) == true
+    }
+
+    /// Deletes a copy when saved; where it is selected, its original is again.
+    func deleteCopy(_ id: String) {
+        guard canDeleteCopy(id) else { return }
+        fieldDrafts = [:]
+        edit { $0.deleteCopy(id) }
+    }
+
+    /// Fills `thumbnails` away from the main thread. For a view's
+    /// `.task(id: model.thumbnailVersion)`: a newer call replaces an older one.
+    func updateThumbnails() async {
+        guard let gallery else { return }
+        let ids = themes.map(\.id)
+        let work = Task.detached(priority: .userInitiated) {
+            var looks: [String: Appearance] = [:]
+            for id in ids where !Task.isCancelled { looks[id] = gallery.appearance(of: id) }
+            return looks
+        }
+        let looks = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        if !Task.isCancelled, gallery == self.gallery { thumbnails = looks }
     }
 
     // MARK: - Saving
@@ -160,17 +315,22 @@ final class LooksModel {
     }
 
     func save() {
-        guard let settings, let shared = directories.shared, readOnlyReason == nil, hasEdits else { return }
+        guard let settings, let editor, let shared = directories.shared, readOnlyReason == nil, hasEdits else { return }
         guard !hasInvalidFields else {
-            status = SaveStatus(message: "请先补全数字输入，修改仍保留在这里。", isError: true)
+            let problems = invalidFields.compactMap { row($0.path).problem }.joined(separator: "；")
+            status = SaveStatus(message: "还没有保存：\(problems)", isError: true)
+            statusIsAboutFields = true
             return
         }
-        let changes = edits.changes
+        let (changes, unusedCopies) = editor.changesToSave
         guard !changes.isEmpty else { revert(); return }
         let writer = CustomPatchWriter(userDirectory: directories.user, sharedDirectory: shared)
         do {
-            let result = try writer.save("scribe", changes: changes, expectedOriginal: settings.customText)
-            let (message, posted) = directories.announce(result, reload: .frontend)
+            var result = try writer.save("scribe", changes: changes, expectedOriginal: settings.customText)
+            // A copy is one entry, whatever entries it was written with before.
+            result.supersededKeys.removeAll { $0.hasPrefix("themes/") }
+            var (message, posted) = directories.announce(result, reload: .frontend)
+            if !unusedCopies.isEmpty { message += "。没有选用的\(Self.quoted(unusedCopies))没有保留" }
             let summary = changes.map { change -> String in
                 switch change {
                 case .set(let key, _): "set \(key)"
@@ -190,38 +350,30 @@ final class LooksModel {
         }
     }
 
-    func setField(_ path: String, text: String, range: ClosedRange<Double>? = nil) {
-        fieldDrafts[path] = SettingsFieldDraft(text: text, minimum: range?.lowerBound, maximum: range?.upperBound)
-        status = nil
-        if let range {
-            if let number = SettingsFieldDraft.parseNumber(text), range.contains(number) {
-                set(path, AppearanceEdits.number(number))
-            }
-        } else {
-            let value = path == "appearance/font/face" ? FontFace.squirrelString(FontFace.list(squirrel: text)) : text
-            set(path, .scalar(value))
-        }
-    }
+    // MARK: - Handing over to another window
 
     func draft() -> LooksDraft? {
-        guard hasEdits, let settings else { return nil }
-        return LooksDraft(original: settings.customText, edits: edits, fields: fieldDrafts)
+        guard hasEdits, let editor else { return nil }
+        return LooksDraft(original: editor.settings.customText, edits: editor.edits, fields: fieldDrafts, format: LooksDraft.currentFormat)
     }
 
     func restore(_ draft: LooksDraft) throws {
-        guard settings != nil else { throw SettingsHandoffError.cannotRestore }
-        settings?.customText = draft.original
-        edits = draft.edits
-        fieldDrafts = draft.fields
+        guard let settings else { throw SettingsHandoffError.cannotRestore }
+        var editor = AppearanceEditor(settings: settings, edits: draft.edits)
+        if draft.format == nil { editor.adoptOlderEdits() }
+        // A save compares the file with what these edits began from.
+        editor.expectFile(draft.original)
+        fieldDrafts = draft.fields.filter { LooksField.field($0.key) != nil }
+        self.settings?.customText = draft.original
+        self.editor = editor
+        if let made = editor.newCopies {
+            draftsBeforeCopies = [:]
+            noteCopies(of: made.originals)
+        }
+        refresh()
     }
 
     // MARK: - Converting
-
-    /// The offer when Squirrel-format settings could move to scribe.custom.yaml.
-    var conversionOffer: ConversionOffer? {
-        guard let settings, let conversion = settings.conversion, !conversion.isEmpty else { return nil }
-        return ConversionOffer(conversion: conversion, themes: settings.themes)
-    }
 
     /// Why 查看并转换 is not available now, or nil.
     var conversionUnavailableReason: String? {

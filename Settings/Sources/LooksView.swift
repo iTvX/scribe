@@ -4,7 +4,7 @@ import SwiftUI
 
 /// 外观: the candidate window's themes, layout, text and sizes, saved to
 /// scribe.custom.yaml. Each control shows the effective value with the
-/// pending edits applied, and says where it comes from.
+/// pending edits applied, and is disabled where the current schema decides.
 struct LooksView: View {
     var model: LooksModel
     @State private var showingConversion = false
@@ -23,10 +23,10 @@ struct LooksView: View {
                             }
                         }
                     }
-                    ThemeSection(model: model, settings: settings)
-                    WindowSection(model: model, theme: preview.light)
-                    TextSection(model: model, theme: preview.light)
-                    SizeSection(model: model, theme: preview.light)
+                    ThemeSection(model: model)
+                    WindowSection(model: model)
+                    TextSection(model: model)
+                    SizeSection(model: model)
                     if let offer = model.conversionOffer {
                         ConversionBanner(model: model, offer: offer) { showingConversion = true }
                     }
@@ -144,21 +144,28 @@ private struct ConversionSheet: View {
     }
 }
 
-/// One setting with its markers: edited, 恢复默认, and the notes that say
-/// where its value comes from or why an edit may not show.
+/// One setting with its markers: edited, 恢复默认, what is wrong with it or
+/// locks it, and where its value comes from.
 private struct SettingRow<Content: View>: View {
     var model: LooksModel
     var path: String
-    @ViewBuilder var content: () -> Content
+    @ViewBuilder var content: (LooksRow) -> Content
     @State private var showingDetails = false
 
     var body: some View {
+        let row = model.row(path)
         VStack(alignment: .leading, spacing: 7) {
-            content().frame(maxWidth: .infinity)
-            if model.isEdited(path) || model.canReset(path) || !model.notes(for: path).isEmpty {
+            content(row).frame(maxWidth: .infinity).disabled(row.lockReason != nil)
+            if let problem = row.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red)
+            }
+            if let reason = row.lockReason {
+                Label(reason, systemImage: "lock").font(.caption).foregroundStyle(.secondary)
+            }
+            if row.isEdited || row.canReset || !row.notes.isEmpty {
                 HStack(spacing: 9) {
-                    if model.isEdited(path) { SettingsBadge(title: "已修改", accent: true) }
-                    if !model.notes(for: path).isEmpty {
+                    if row.isEdited { SettingsBadge(title: "已修改", accent: true) }
+                    if !row.notes.isEmpty {
                         Button {
                             showingDetails.toggle()
                         } label: {
@@ -167,12 +174,11 @@ private struct SettingRow<Content: View>: View {
                             .popover(isPresented: $showingDetails) {
                                 VStack(alignment: .leading, spacing: 10) {
                                     Text("这项设置由哪里决定").font(.headline)
-                                    ForEach(model.notes(for: path), id: \.self) { Text($0).font(.callout) }
-                                    if model.canPersonalize { Text("在主题卡片中选择“自定义外观”，即可调整当前主题。").font(.callout).foregroundStyle(.secondary) }
+                                    ForEach(row.notes, id: \.self) { Text($0).font(.callout) }
                                 }.padding(18).frame(width: 320)
                             }
                     }
-                    if model.canReset(path) {
+                    if row.canReset {
                         Button("恢复默认") { model.reset(path) }.buttonStyle(.link).font(.caption)
                     }
                     Spacer()
@@ -184,75 +190,74 @@ private struct SettingRow<Content: View>: View {
 
 private struct ThemeSection: View {
     var model: LooksModel
-    var settings: AppearanceSettings
+    @State private var deleting: ThemeInfo?
 
     var body: some View {
-        let lightID = model.value(at: "appearance/theme") ?? "native"
-        let darkID = model.value(at: "appearance/dark_theme") ?? ""
         SettingsCard(title: "主题配色", icon: "paintpalette") {
-            SettingRow(model: model, path: "appearance/theme") {
+            SettingRow(model: model, path: LooksModel.themePath) { row in
                 SettingsFieldRow(title: "浅色主题") {
-                    Picker("浅色主题", selection: Binding(get: { lightID }, set: { model.set("appearance/theme", .scalar($0)) })) {
-                        ForEach(options(including: lightID), id: \.id) { theme in
-                            Text(verbatim: title(theme)).tag(theme.id)
-                        }
+                    Picker("浅色主题", selection: Binding(get: { row.value }, set: model.selectTheme)) {
+                        options(including: row.value)
                     }
                     .labelsHidden().frame(width: 220)
-                    .help(model.availableThemes.first { $0.id == lightID }?.author ?? "")
+                    .help(theme(row.value)?.author ?? "")
                 }
             }
-            if model.availableThemes.first(where: { $0.id == lightID })?.hasDark == true {
+            if theme(model.lightThemeID)?.hasDark == true {
                 Text("这个主题自带深色配色")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            SettingRow(model: model, path: "appearance/dark_theme") {
+            SettingRow(model: model, path: LooksModel.darkThemePath) { row in
                 SettingsFieldRow(title: "深色主题") {
-                    Picker(
-                        "深色主题",
-                        selection: Binding(
-                            get: { darkID },
-                            set: { id in
-                                if id.isEmpty {
-                                    model.reset("appearance/dark_theme")
-                                } else {
-                                    model.set("appearance/dark_theme", .scalar(id))
-                                }
-                            })
-                    ) {
+                    Picker("深色主题", selection: Binding(get: { row.value }, set: { model.selectDarkTheme($0.isEmpty ? nil : $0) })) {
                         Text("跟随浅色主题").tag("")
-                        ForEach(options(including: darkID), id: \.id) { theme in
-                            Text(verbatim: title(theme)).tag(theme.id)
-                        }
+                        options(including: row.value)
                     }
                     .labelsHidden().frame(width: 220)
-                    .help(model.availableThemes.first { $0.id == darkID }?.author ?? "")
+                    .help(theme(row.value)?.author ?? "")
                 }
             }
-            Divider()
-            if model.canPersonalize || model.isPersonalized {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.isPersonalized ? "正在自定义外观" : "喜欢配色，想调整细节？").font(.callout.weight(.medium))
-                        Text(model.isPersonalized ? "调整字体、排列与间距，原主题仍然保留。" : "创建主题副本后，字体、排列和间距都能自由调整。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+            if let notice = model.copyNotice {
+                HStack {
+                    SettingsHint(text: notice)
                     Spacer(minLength: 12)
-                    if model.canPersonalize { Button("自定义外观", action: model.personalize) }
+                    Button("撤销", action: model.undoCopies)
+                    Button("知道了", action: model.dismissCopyNotice)
                 }
-            } else if !settings.schemaChoosesTheme {
-                SettingsHint(text: "系统配色随 macOS 显示，下方的字体和布局可直接调整。")
             }
-            if settings.schemaChoosesTheme {
-                SettingsHint(text: "当前输入方案指定了主题。请在该方案的配置中修改，通用主题不会覆盖它。")
+            ForEach(selectedCopies) { copy in
+                SettingsFieldRow(title: "「\(title(copy))」是你的自定义副本") {
+                    Button("删除…") { deleting = copy }
+                }
             }
+        }
+        .confirmationDialog(
+            deleting.map { "删除「\(title($0))」？" } ?? "",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
+        ) { copy in
+            Button("删除", role: .destructive) { model.deleteCopy(copy.id) }
+        } message: { _ in
+            Text("会改回原来的主题，保存后生效。")
         }
     }
 
+    private var selectedCopies: [ThemeInfo] {
+        model.themes.filter { [model.lightThemeID, model.darkThemeID].contains($0.id) && model.canDeleteCopy($0.id) }
+    }
+
     /// The listed themes, plus the current one if the list lacks it.
-    private func options(including id: String) -> [ThemeInfo] {
-        guard !id.isEmpty, !model.availableThemes.contains(where: { $0.id == id }) else { return model.availableThemes }
-        return model.availableThemes + [ThemeInfo(id: id, name: nil, author: nil, hasDark: false, origin: .squirrel)]
+    @ViewBuilder private func options(including id: String) -> some View {
+        ForEach(model.themes) { theme in
+            Text(verbatim: title(theme)).tag(theme.id)
+        }
+        if !id.isEmpty, theme(id) == nil {
+            Text(verbatim: id).tag(id)
+        }
+    }
+
+    private func theme(_ id: String) -> ThemeInfo? {
+        model.themes.first { $0.id == id }
     }
 
     private func title(_ theme: ThemeInfo) -> String {
@@ -265,56 +270,33 @@ private struct ThemeSection: View {
 
 private struct WindowSection: View {
     var model: LooksModel
-    var theme: Theme
 
     var body: some View {
         SettingsCard(title: "排列与显示", icon: "rectangle.3.group") {
-            SettingRow(model: model, path: "appearance/layout") {
-                SettingsFieldRow(title: "候选排列") {
-                    Picker("候选排列", selection: Binding(get: { theme.layout }, set: { model.set("appearance/layout", .scalar($0.rawValue)) }))
-                    {
-                        Text("纵向排列").tag(CandidateListLayout.stacked)
-                        Text("横向排列").tag(CandidateListLayout.linear)
-                    }.labelsHidden().frame(width: 180)
+            choice("appearance/layout", [("纵向排列", "stacked"), ("横向排列", "linear")])
+            choice("appearance/orientation", [("横写", "horizontal"), ("竖写", "vertical")])
+            choice("appearance/status_message", [("完整", "long"), ("简短", "short"), ("混合", "mix")])
+            ForEach(LooksField.all.filter { $0.kind == .flag }) { field in
+                SettingRow(model: model, path: field.path) { row in
+                    SettingsFieldRow(title: field.title) {
+                        Toggle(
+                            field.title,
+                            isOn: Binding(get: { row.value == "true" }, set: { model.set(field.path, AppearanceEdits.flag($0)) })
+                        )
+                        .labelsHidden().toggleStyle(.switch).controlSize(.mini).accessibilityLabel(field.title)
+                    }
                 }
             }
-            SettingRow(model: model, path: "appearance/orientation") {
-                SettingsFieldRow(title: "文字方向") {
-                    Picker(
-                        "文字方向",
-                        selection: Binding(get: { theme.orientation }, set: { model.set("appearance/orientation", .scalar($0.rawValue)) })
-                    ) {
-                        Text("横写").tag(TextOrientation.horizontal)
-                        Text("竖写").tag(TextOrientation.vertical)
-                    }.labelsHidden().frame(width: 180)
-                }
-            }
-            SettingRow(model: model, path: "appearance/status_message") {
-                SettingsFieldRow(title: "状态提示") {
-                    Picker(
-                        "状态提示",
-                        selection: Binding(
-                            get: { theme.statusMessageType }, set: { model.set("appearance/status_message", .scalar($0.rawValue)) })
-                    ) {
-                        Text("完整").tag(StatusMessageType.long)
-                        Text("简短").tag(StatusMessageType.short)
-                        Text("混合").tag(StatusMessageType.mix)
-                    }.labelsHidden().frame(width: 180)
-                }
-            }
-            toggle("在输入框里显示编码", "appearance/inline_preedit", theme.inlinePreedit)
-            toggle("在输入框里显示候选", "appearance/inline_candidate", theme.inlineCandidate)
-            toggle("半透明", "appearance/translucency", theme.translucency)
-            toggle("显示翻页按钮", "appearance/show_paging", theme.showPaging)
-            toggle("记住候选窗大小", "appearance/memorize_size", theme.memorizeSize)
         }
     }
 
-    private func toggle(_ title: String, _ path: String, _ value: Bool) -> some View {
-        SettingRow(model: model, path: path) {
+    private func choice(_ path: String, _ options: [(title: String, value: String)]) -> some View {
+        let title = LooksField.field(path)?.title ?? ""
+        return SettingRow(model: model, path: path) { row in
             SettingsFieldRow(title: title) {
-                Toggle(title, isOn: Binding(get: { value }, set: { model.set(path, AppearanceEdits.flag($0)) }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.mini).accessibilityLabel(title)
+                Picker(title, selection: Binding(get: { row.value }, set: { model.set(path, .scalar($0)) })) {
+                    ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+                }.labelsHidden().frame(width: 180)
             }
         }
     }
@@ -322,52 +304,38 @@ private struct WindowSection: View {
 
 private struct TextSection: View {
     var model: LooksModel
-    var theme: Theme
 
     var body: some View {
         SettingsCard(title: "字体与文字", icon: "textformat") {
-            SettingRow(model: model, path: "appearance/font/face") {
-                CommitField(model: model, path: "appearance/font/face", title: "候选字体", value: FontFace.squirrelString(theme.candidateFont.faces), prompt: "系统字体")
-            }
-            sizeRow("候选字号", "appearance/font/size", theme.candidateFont.pointSize)
-            sizeRow("序号字号", "appearance/label_font/size", theme.labelFont.pointSize)
-            sizeRow("注释字号", "appearance/comment_font/size", theme.commentFont.pointSize)
-            SettingRow(model: model, path: "appearance/candidate_format") {
-                CommitField(model: model, path: "appearance/candidate_format", title: "候选格式", value: theme.candidateFormat.template, prompt: "[label]. [candidate] [comment]")
-            }
-        }
-    }
-
-    private func sizeRow(_ title: String, _ path: String, _ size: Double?) -> some View {
-        SettingRow(model: model, path: path) {
-            NumberField(model: model, path: path, title: title, value: size ?? NSFont.systemFontSize, range: 1...200)
+            TypedRow(model: model, path: "appearance/font/face", prompt: "系统字体")
+            NumberRow(model: model, path: "appearance/font/size")
+            NumberRow(model: model, path: "appearance/label_font/size")
+            NumberRow(model: model, path: "appearance/comment_font/size")
+            TypedRow(model: model, path: "appearance/candidate_format", prompt: "[label]. [candidate] [comment]")
         }
     }
 }
 
 private struct SizeSection: View {
     var model: LooksModel
-    var theme: Theme
 
     var body: some View {
         SettingsDisclosure(title: "间距与细节", subtitle: "圆角、内边距、阴影和透明度") {
-            row("圆角", "appearance/corner_radius", theme.cornerRadius)
-            row("高亮圆角", "appearance/highlight_corner_radius", theme.hilitedCornerRadius)
-            row("行距", "appearance/line_spacing", theme.lineSpacing)
-            row("编码与候选的间距", "appearance/preedit_spacing", theme.spacing)
-            row("水平内边距", "appearance/padding/horizontal", theme.borderWidth, range: -100...100)
-            row("垂直内边距", "appearance/padding/vertical", theme.borderHeight, range: -100...100)
-            row("阴影", "appearance/shadow_size", theme.shadowSize)
-            SettingRow(model: model, path: "appearance/alpha") {
+            ForEach(
+                ["corner_radius", "highlight_corner_radius", "line_spacing", "preedit_spacing", "padding/horizontal", "padding/vertical", "shadow_size"],
+                id: \.self
+            ) { NumberRow(model: model, path: "appearance/\($0)") }
+            SettingRow(model: model, path: "appearance/alpha") { row in
+                let alpha = Double(row.value) ?? 1
                 SettingsFieldRow(title: "不透明度") {
                     HStack {
                         Slider(
                             value: Binding(
-                                get: { theme.alpha },
+                                get: { alpha },
                                 set: { value in
                                     model.set("appearance/alpha", AppearanceEdits.number((value * 100).rounded() / 100))
                                 }), in: 0...1)
-                        Text(verbatim: String(format: "%.2f", theme.alpha))
+                        Text(verbatim: String(format: "%.2f", alpha))
                             .monospacedDigit()
                             .frame(width: 40, alignment: .trailing)
                     }
@@ -375,59 +343,49 @@ private struct SizeSection: View {
             }
         }
     }
-
-    private func row(_ title: String, _ path: String, _ value: Double, range: ClosedRange<Double> = 0...100) -> some View {
-        SettingRow(model: model, path: path) {
-            NumberField(model: model, path: path, title: title, value: value, range: range)
-        }
-    }
 }
 
 /// Raw text is kept in the model, including incomplete or invalid input.
-private struct NumberField: View {
+private struct NumberRow: View {
     var model: LooksModel
     var path: String
-    var title: String
-    var value: Double
-    var range: ClosedRange<Double>
 
     var body: some View {
-        SettingsFieldRow(title: title) {
-            HStack(spacing: 4) {
-                TextField(title, text: Binding(
-                    get: { model.fieldDrafts[path]?.text ?? value.formatted(.number.precision(.fractionLength(0...2))) },
-                    set: { text in
-                        let displayed = model.fieldDrafts[path]?.text ?? value.formatted(.number.precision(.fractionLength(0...2)))
-                        if text != displayed { model.setField(path, text: text, range: range) }
-                    }))
-                    .labelsHidden().accessibilityLabel(title)
-                    .multilineTextAlignment(.trailing).frame(width: 70)
-                    .help(model.fieldDrafts[path]?.isValid == false ? "请输入范围内的完整数字" : "")
-                Stepper(title, value: Binding(get: { value }, set: {
-                    model.setField(path, text: $0.formatted(.number), range: range)
-                }), in: range, step: 1)
-                    .labelsHidden().accessibilityLabel("调整\(title)")
-            }.accessibilityElement(children: .contain)
+        if let field = LooksField.field(path), case .number(let range) = field.kind {
+            SettingRow(model: model, path: path) { row in
+                SettingsFieldRow(title: field.title) {
+                    HStack(spacing: 4) {
+                        TextField(field.title, text: Binding(
+                            get: { row.text },
+                            set: { if $0 != model.row(path).text { model.setField(path, text: $0) } }))
+                            .labelsHidden().accessibilityLabel(field.title)
+                            .multilineTextAlignment(.trailing).frame(width: 70)
+                        Stepper(field.title, value: Binding(
+                            get: { min(max(Double(row.value) ?? 0, range.lowerBound), range.upperBound) },
+                            set: { model.set(path, AppearanceEdits.number($0)) }), in: range, step: 1)
+                            .labelsHidden().accessibilityLabel("调整\(field.title)")
+                    }.accessibilityElement(children: .contain)
+                }
+            }
         }
     }
 }
 
-private struct CommitField: View {
+private struct TypedRow: View {
     var model: LooksModel
     var path: String
-    var title: String
-    var value: String
     var prompt: String
 
     var body: some View {
-        SettingsFieldRow(title: title) {
-            TextField(title, text: Binding(
-                get: { model.fieldDrafts[path]?.text ?? value },
-                set: { text in
-                    if text != (model.fieldDrafts[path]?.text ?? value) { model.setField(path, text: text) }
-                }), prompt: Text(verbatim: prompt))
-                .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 220)
-                .accessibilityLabel(title)
+        let title = LooksField.field(path)?.title ?? ""
+        SettingRow(model: model, path: path) { row in
+            SettingsFieldRow(title: title) {
+                TextField(title, text: Binding(
+                    get: { row.text },
+                    set: { if $0 != model.row(path).text { model.setField(path, text: $0) } }), prompt: Text(verbatim: prompt))
+                    .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 220)
+                    .accessibilityLabel(title)
+            }
         }
     }
 }
