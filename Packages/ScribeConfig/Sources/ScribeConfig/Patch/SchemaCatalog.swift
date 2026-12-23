@@ -52,13 +52,21 @@ public enum SchemaCatalog {
     ///
     /// librime copies default.yaml's `menu` into every schema it deploys, so a
     /// page size there is the schema's own only if it differs from the deployed
-    /// default.yaml, or if the schema's file or its custom file names it.
+    /// default.yaml, or if the schema's file or its custom file names it. One
+    /// from a build older than that default.yaml says nothing: librime does not
+    /// rebuild a schema while it is off the list.
     public static func overrides(for schemaIDs: [String], userDirectory: URL, sharedDirectory: URL? = nil,
                                  engine: LibrimeEngine = .shared) -> [SchemaOverride] {
         func value<T>(_ file: URL, _ read: (RimeConfigReader) -> T?) -> T? {
             text(of: file).flatMap { engine.withConfig(.yaml($0), read) ?? nil }
         }
-        let general = value(userDirectory.appending(path: "build/default.yaml")) { $0.int(at: "menu/page_size") }
+        /// Which default.yaml and default.custom.yaml a build was made with.
+        func defaults(of build: RimeConfigReader) -> [String?] {
+            ["default", "default.custom"].map { build.string(at: "__build_info/timestamps/\($0)") }
+        }
+        let general = value(userDirectory.appending(path: "build/default.yaml")) {
+            (pageSize: $0.int(at: "menu/page_size"), defaults: defaults(of: $0))
+        }
         func setsPageSize(_ id: String) -> Bool {
             let source = [userDirectory, sharedDirectory].compactMap { $0?.appending(path: "\(id).schema.yaml") }
                 .first { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
@@ -68,17 +76,19 @@ public enum SchemaCatalog {
             } ?? false
         }
         return schemaIDs.compactMap { id in
-            let override = value(userDirectory.appending(path: "build/\(id).schema.yaml")) { reader in
-                SchemaOverride(
+            let build = value(userDirectory.appending(path: "build/\(id).schema.yaml")) { reader in
+                (defaults: defaults(of: reader), override: SchemaOverride(
                     schemaID: id,
                     pageSize: reader.int(at: "menu/page_size"),
                     switchKey: reader.mapKeys(at: "ascii_composer/switch_key") == nil
                         ? nil
                         : ConfigNode(snapshotOf: reader, at: "ascii_composer/switch_key").scalarMap
-                )
+                ))
             }
-            guard var override else { return nil }
-            if override.pageSize == general, !setsPageSize(id) { override.pageSize = nil }
+            guard let build else { return nil }
+            var override = build.override
+            let isGeneral = override.pageSize == general?.pageSize || general.map { $0.defaults != build.defaults } == true
+            if isGeneral, !setsPageSize(id) { override.pageSize = nil }
             return override.pageSize != nil || override.switchKey != nil ? override : nil
         }
     }
