@@ -519,6 +519,40 @@ extension AppearanceSettingsTests {
         }
     }
 
+    /// A key with a "/" is one librime cannot read, such as "font/size" in a
+    /// theme written by hand. A copy leaves it out: a save checks every value.
+    @Test func themesWithUnreadableKeysCanBeEditedAndSaved() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "scribe-editor-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (shared, user) = try Self.fixture(nil, in: root)
+        func load() throws -> AppearanceEditor {
+            AppearanceEditor(settings: try AppearanceSettings.load(userDirectory: user, sharedDirectory: shared, schemaID: nil))
+        }
+        try Data("""
+            patch:
+              appearance/theme: mine
+              themes/mine:
+                name: 我的
+                style: { corner_radius: 3, font/size: 20 }
+                light: { background: "#FFFFFF" }
+              themes/mine_custom_2:
+                name: 改过的
+                settings_customized: true
+                style: { corner_radius: 4, font/size: 20 }
+
+            """.utf8).write(to: user.appending(path: "scribe.custom.yaml"))
+        for theme in ["mine", "mine_custom_2"] {
+            var editor = try load()
+            editor.selectTheme(theme)
+            editor.set("appearance/corner_radius", to: "9")
+            _ = try CustomPatchWriter(userDirectory: user, sharedDirectory: shared)
+                .save("scribe", changes: editor.changesToSave.changes, expectedOriginal: editor.settings.customText)
+            let reloaded = try load()
+            #expect(reloaded.appearance == editor.appearance)
+            #expect(reloaded.appearance.light.cornerRadius == 9)
+        }
+    }
+
     /// A copy looks like its original, whichever of rime-ice's themes that is.
     @Test func copiesLookLikeTheirOriginals() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "scribe-editor-\(UUID().uuidString)")

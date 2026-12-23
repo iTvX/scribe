@@ -325,7 +325,8 @@ public struct AppearanceEditor: Sendable {
 
     private mutating func stageCopy(_ id: String, _ node: ConfigNode) {
         let path = "themes/\(id)"
-        if node == settings.scribe.node(at: path) { edits.drop(path) } else { edits.stage(path, node) }
+        let node = node.withoutNulls
+        if node == settings.scribe.node(at: path)?.withoutNulls { edits.drop(path) } else { edits.stage(path, node) }
         refresh()
     }
 
@@ -385,7 +386,7 @@ public struct AppearanceEditor: Sendable {
     private mutating func makeCopies(of ids: [String], movingEditOf path: String) {
         var copies = NewCopies(originals: ids.map(name(of:)), before: edits)
         for id in ids {
-            guard let info = themes.first(where: { $0.id == id }), var node = theme(id) else { continue }
+            guard let info = themes.first(where: { $0.id == id }), var node = theme(id)?.withoutNulls else { continue }
             let (isLight, isDark) = (state.lightID == id, state.darkID == id)
             // Its own dark palette comes along with a light theme unless
             // `dark_theme` says otherwise: leave out one that is not in use.
@@ -523,6 +524,14 @@ public struct AppearanceEditor: Sendable {
 }
 
 private extension ConfigNode {
+    /// Without the keys that have no value librime can read, such as
+    /// "font/size" in a theme written by hand: they do nothing, and a save
+    /// that writes them fails its check.
+    var withoutNulls: ConfigNode {
+        guard case .map(let map) = self else { return self }
+        return .map(map.filter { $0.value != .null }.mapValues(\.withoutNulls))
+    }
+
     /// `removing` a style key, without leaving the maps on its way empty.
     func removingValue(at path: String) -> ConfigNode {
         guard node(at: path) != nil else { return self }
