@@ -249,6 +249,21 @@ extension RecoveryTests {
         #expect((try? FileManager.default.contentsOfDirectory(atPath: sync.path))?.isEmpty == false)
     }
 
+    /// Nothing needs librime between the two, so the second finds it closed.
+    @Test func twoCancelledLogoutsInARowStillStartItAgain() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.service.finalizeForPowerOff()
+        fixture.service.finalizeForPowerOff()
+        fixture.service.request(.sync)
+        await fixture.settle()
+        #expect(fixture.told == [.start, .success])
+        fixture.type("n", into: a)
+        #expect(a.text.marked.text == "　")
+    }
+
     @Test func aCancelledLogoutOnAFullDiskStartsLater() async throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }

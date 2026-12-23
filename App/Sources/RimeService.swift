@@ -435,7 +435,8 @@ final class RimeService {
         // Not after the startup guard kept librime from starting.
         let wasRunning = engine.isRunning
         finalize()
-        stoppedForPowerOff = wasRunning
+        // A second attempt, after a first that was cancelled, finds it closed.
+        if wasRunning { stoppedForPowerOff = true }
     }
 
     private func restartAfterCancelledPowerOff() {
