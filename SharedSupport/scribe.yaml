@@ -7,12 +7,12 @@ compatibility:
   # as "鼠鬚管" instead of "Scribe", for Lua scripts that check which frontend runs.
   report_as_squirrel: false
 
-# Everything below is documentation. Set these keys in scribe.custom.yaml,
-# under `patch:`. Each key you set overrides the same setting in
-# squirrel.yaml (and squirrel.custom.yaml); a key you leave out keeps
-# Squirrel's value, and a schema's `style` still overrides both. A value
-# set in this file would override every user's Squirrel settings, so none
-# is set here.
+# The commented-out keys below are documentation. Set them in
+# scribe.custom.yaml, under `patch:`. Each key you set overrides the same
+# setting in squirrel.yaml (and squirrel.custom.yaml); a key you leave out
+# keeps Squirrel's value, and a schema's `style` still overrides both. A
+# value set in this file would override every user's Squirrel settings, so
+# none is set here: the themes at the end change nothing until one is chosen.
 #
 # Colours are "#RRGGBB" or "#RRGGBBAA" in normal RGB order. Quote them:
 # YAML reads an unquoted # as the start of a comment.
@@ -82,3 +82,140 @@ compatibility:
 #       style: { corner_radius: 6 }   # beats the theme's style for this palette
 #     dark:                       # optional, same keys as light
 #       background: "#2D2D2D"
+
+# The themes that come with Scribe. To use one, choose it in Scribe's settings
+# or set `appearance/theme` in scribe.custom.yaml.
+#
+# They leave out layout, orientation, inline_preedit, show_paging and the
+# candidates' font size, so those stay as the user has them. All text keeps a
+# contrast of at least 4.5:1 with whatever is behind the translucent window.
+themes:
+  scribe_vermilion:
+    name: 朱红
+    author: 中书
+    color_space: srgb
+    style:
+      translucency: true
+      candidate_format: "[label]\u00A0[candidate] [comment]"
+      font: { face: "PingFangSC-Regular" }
+      label_font: { face: "HelveticaNeue, PingFangSC-Regular", size: 11 }
+      comment_font: { face: "PingFangSC-Regular", size: 13 }
+      preedit_font: { face: "PingFangSC-Regular", size: 14 }
+      corner_radius: 12
+      highlight_corner_radius: 10
+      padding: { horizontal: -3, vertical: -6 }
+      line_spacing: 5
+      preedit_spacing: 0
+      baseline_offset: 0
+    light:
+      background: "#FCFBF8EB"
+      preedit_text: "#665E57"
+      preedit_highlight_text: "#1D1B19"
+      candidate_text: "#1D1B19"
+      label: "#665E57"
+      comment: "#665E57"
+      highlight_background: "#A33329"
+      highlight_text: "#FFFFFF"
+      highlight_label: "#F3D9D4"
+      highlight_comment: "#F3D9D4"
+      accent: "#A33329"
+      warning: "#925500"
+    dark:
+      background: "#2A2725EB"
+      preedit_text: "#B5ADA6"
+      preedit_highlight_text: "#F2EEEA"
+      candidate_text: "#F2EEEA"
+      label: "#B5ADA6"
+      comment: "#B5ADA6"
+      highlight_background: "#B5412F"
+      highlight_text: "#FFFFFF"
+      highlight_label: "#FBEAE5"
+      highlight_comment: "#FBEAE5"
+      accent: "#F0907C"
+      warning: "#E0A84E"
+  scribe_pale:
+    name: 淡色
+    author: 中书
+    color_space: srgb
+    style:
+      translucency: true
+      candidate_format: "[label]\u00A0[candidate] [comment]"
+      font: { face: "PingFangSC-Regular" }
+      label_font: { face: "HelveticaNeue, PingFangSC-Regular", size: 11 }
+      comment_font: { face: "PingFangSC-Regular", size: 13 }
+      preedit_font: { face: "PingFangSC-Regular", size: 14 }
+      corner_radius: 12
+      highlight_corner_radius: 10
+      padding: { horizontal: -3, vertical: -6 }
+      line_spacing: 5
+      preedit_spacing: 0
+      baseline_offset: 0
+    light:
+      background: "#FCFBF8EB"
+      preedit_text: "#665E57"
+      preedit_highlight_text: "#1D1B19"
+      candidate_text: "#1D1B19"
+      label: "#665E57"
+      comment: "#665E57"
+      highlight_background: "#EBDCCB"
+      highlight_text: "#8F1B12"
+      highlight_label: "#8F1B12"
+      highlight_comment: "#7A4A40"
+      accent: "#A33329"
+      warning: "#925500"
+    dark:
+      background: "#2A2725EB"
+      preedit_text: "#B5ADA6"
+      preedit_highlight_text: "#F2EEEA"
+      candidate_text: "#F2EEEA"
+      label: "#B5ADA6"
+      comment: "#B5ADA6"
+      highlight_background: "#55413A"
+      highlight_text: "#FFC2B4"
+      highlight_label: "#FFC2B4"
+      highlight_comment: "#E3C3BA"
+      accent: "#F0907C"
+      warning: "#E0A84E"
+  scribe_blue:
+    name: 系统蓝
+    author: 中书
+    color_space: srgb
+    style:
+      translucency: true
+      candidate_format: "[label]\u00A0[candidate] [comment]"
+      font: { face: "PingFangSC-Regular" }
+      label_font: { face: "HelveticaNeue, PingFangSC-Regular", size: 11 }
+      comment_font: { face: "PingFangSC-Regular", size: 13 }
+      preedit_font: { face: "PingFangSC-Regular", size: 14 }
+      corner_radius: 12
+      highlight_corner_radius: 10
+      padding: { horizontal: -3, vertical: -6 }
+      line_spacing: 5
+      preedit_spacing: 0
+      baseline_offset: 0
+    light:
+      background: "#FFFFFFD9"
+      preedit_text: "#55555A"
+      preedit_highlight_text: "#1D1D1F"
+      candidate_text: "#1D1D1F"
+      label: "#55555A"
+      comment: "#55555A"
+      highlight_background: "#0068E8"
+      highlight_text: "#FFFFFF"
+      highlight_label: "#EDF4FF"
+      highlight_comment: "#EDF4FF"
+      accent: "#0057C2"
+      warning: "#8A5200"
+    dark:
+      background: "#1E1E1ED9"
+      preedit_text: "#B5B5BA"
+      preedit_highlight_text: "#F2F2F4"
+      candidate_text: "#F2F2F4"
+      label: "#B5B5BA"
+      comment: "#B5B5BA"
+      highlight_background: "#0068E8"
+      highlight_text: "#FFFFFF"
+      highlight_label: "#EDF4FF"
+      highlight_comment: "#EDF4FF"
+      accent: "#7CB8FF"
+      warning: "#E8B25A"

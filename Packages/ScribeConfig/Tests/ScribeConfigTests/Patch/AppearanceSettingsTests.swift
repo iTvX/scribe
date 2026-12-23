@@ -46,7 +46,7 @@ struct AppearanceSettingsTests {
         #expect(settings.customKeys == ["appearance/theme", "app_options/com.googlecode.iterm2", "themes/wechat"])
         #expect(settings.editProblem == nil)
         #expect(settings.diagnostics.isEmpty)
-        #expect(settings.themes.prefix(2).map(\.id) == ["native", "wechat"])
+        #expect(settings.themes.prefix(5).map(\.id) == ["native", "scribe_blue", "scribe_pale", "scribe_vermilion", "wechat"])
         #expect(settings.themes.contains { $0.id == "lost_temple" })
         let appearance = settings.appearance()
         #expect(appearance.light.colorSchemeID == "wechat")
