@@ -13,6 +13,7 @@ enum DeployMessage: Equatable {
     /// Something did not happen because the disk is full. It happens by
     /// itself once there is room, so each says what is safe and what to do.
     case diskFull(DiskFull)
+    case syncFailure
 
     /// A config file librime could not parse.
     struct IgnoredFile: Equatable {
@@ -48,6 +49,7 @@ enum DeployMessage: Equatable {
         case .diskFull(.stopped): "disk_full_stopped"
         case .diskFull(.deploy): "disk_full_deploy"
         case .diskFull(.sync): "disk_full_sync"
+        case .syncFailure: "sync_failure"
         }
     }
 
@@ -71,7 +73,7 @@ enum DeployMessage: Equatable {
                 text += String(format: localized("ignored_file_in_trash"), ignored.file.name)
             }
             return text
-        case .diskFull(.stopped):
+        case .diskFull(.stopped), .syncFailure:
             return localized("\(key)_detail")
         case .diskFull(.deploy), .diskFull(.sync):
             let room = DiskSpace.Need.deploy.bytes.formatted(.byteCount(style: .file))
@@ -85,7 +87,7 @@ enum DeployMessage: Equatable {
         switch self {
         case .start, .success, .failure: nil
         case .ignoredFiles(let files): ignored(files, localized)
-        case .diskFull: summary(localized)
+        case .diskFull, .syncFailure: summary(localized)
         }
     }
 

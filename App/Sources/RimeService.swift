@@ -60,6 +60,11 @@ extension RimeService: MaintenanceEngine {
     /// librime closes all sessions before syncing; each client starts a new
     /// one on its next key, which opens the user dictionaries again.
     func startSync() -> Bool {
+        // After the startup guard, only a redeploy starts librime.
+        guard engine.isRunning || isStartPostponed else {
+            tell(.syncFailure)
+            return false
+        }
         guard hasRoom(for: .deploy) else {
             postpone(.sync)
             return false
@@ -67,7 +72,11 @@ extension RimeService: MaintenanceEngine {
         Log.app.notice("Syncing user data")
         finishCompositionBeforeDroppingSessions()
         deployCheck = nil
-        return engine.syncUserData()
+        guard engine.syncUserData() else {
+            tell(.syncFailure)
+            return false
+        }
+        return true
     }
 }
 
@@ -597,6 +606,7 @@ final class RimeService {
         Log.app.notice("Requested \(name, privacy: .public)")
         // A reload starts librime itself.
         if task != .reload {
+            restartAfterCancelledPowerOff()
             startIfPostponed()
         }
         maintenance.enqueue(task)

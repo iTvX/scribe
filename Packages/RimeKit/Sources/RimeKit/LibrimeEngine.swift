@@ -157,9 +157,14 @@ public final class LibrimeEngine: RimeEngine {
 
     /// Starts synchronizing user data with the sync directory, in librime's
     /// maintenance thread. librime closes all sessions first, even when it
-    /// then refuses to start.
+    /// then refuses to start. False while librime is not running.
     @discardableResult
     public func syncUserData() -> Bool {
+        guard isRunning else { return false }
+        // librime knows the tasks of a sync only once its deployer module is
+        // loaded, which start does not do and start_maintenance does. With no
+        // traits this keeps the directories.
+        api.pointee.deployer_initialize(nil)
         startNewGeneration()
         return api.pointee.sync_user_data()
     }

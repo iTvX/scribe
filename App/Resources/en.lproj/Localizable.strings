@@ -20,4 +20,6 @@
 "disk_full_deploy_detail" = "The words Scribe learned are safe. Scribe deploys by itself once %@ is free.";
 "disk_full_sync" = "The disk is full: user data not synced";
 "disk_full_sync_detail" = "The words Scribe learned are safe. Scribe syncs by itself once %@ is free.";
+"sync_failure" = "User data was not synced";
+"sync_failure_detail" = "Rime is not ready. Deploy first, then sync again.";
 "update_available" = "Version %@ is ready to install. Click to see what's new.";

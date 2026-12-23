@@ -20,4 +20,6 @@
 "disk_full_deploy_detail" = "学到的词都还在。腾出 %@ 以上的空间后，中书会自动重新部署。";
 "disk_full_sync" = "磁盘空间不足，没有同步用户数据";
 "disk_full_sync_detail" = "学到的词都还在。腾出 %@ 以上的空间后，中书会自动同步。";
+"sync_failure" = "没有同步用户数据";
+"sync_failure_detail" = "Rime 还没有准备好。请先重新部署，再同步一次。";
 "update_available" = "%@ 版可以更新了，点按查看更新内容";

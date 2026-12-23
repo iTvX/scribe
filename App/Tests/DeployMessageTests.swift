@@ -18,7 +18,7 @@ import Testing
         return (message.summary(localized), message.detail(localized), message.notice(localized))
     }
 
-    static let everyMessage: [DeployMessage] = [.start, .success, .failure]
+    static let everyMessage: [DeployMessage] = [.start, .success, .failure, .syncFailure]
         + DeployMessage.DiskFull.allCases.map(DeployMessage.diskFull)
         + [.ignoredFiles([
             .init(file: BrokenConfigFile(name: "a.custom.yaml", tabLine: 3), isInTrash: false),

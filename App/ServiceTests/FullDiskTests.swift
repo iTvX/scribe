@@ -204,6 +204,29 @@ extension RecoveryTests {
         #expect(fixture.panel.snapshot?.entries.isEmpty == false)
     }
 
+    // MARK: A cancelled logout
+
+    /// Whether or not a key was typed first, which starts librime too.
+    @Test(arguments: [false, true])
+    func syncingAfterACancelledLogoutWorks(typedFirst: Bool) async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.service.finalizeForPowerOff()
+        #expect(!fixture.engine.isRunning)
+        if typedFirst { fixture.type("n", into: a) }
+
+        fixture.service.request(.sync)
+        await fixture.settle()
+
+        #expect(fixture.engine.isRunning)
+        #expect(fixture.told == [.start, .success])
+        let sync = fixture.user.appending(path: "sync")
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: sync.path))?.isEmpty == false)
+    }
+
     @Test func aCancelledLogoutOnAFullDiskStartsLater() async throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }
@@ -218,5 +241,16 @@ extension RecoveryTests {
         fixture.free = .max
         fixture.activate(a)
         #expect(fixture.engine.isRunning)
+    }
+
+    /// After the startup guard librime is off on purpose.
+    @Test func aSyncWithoutLibrimeSaysSo() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        fixture.engine.stop()
+        fixture.service.request(.sync)
+        #expect(!fixture.engine.isRunning)
+        #expect(fixture.told == [.syncFailure])
     }
 }
