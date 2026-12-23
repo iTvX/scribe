@@ -25,6 +25,29 @@ import Testing
         #expect(ScribeSettings.load(from: engine)?.chordDuration == 0.25)
     }
 
+    /// librime keeps its open configs in a map without a lock: one used here
+    /// while its maintenance thread does the same can crash Scribe.
+    @Test func theFrontendsFilesAreReadyBeforeMaintenanceStarts() throws {
+        let engine = TestRime.engine
+        let patch = TestRime.userDirectory.appending(path: "scribe.custom.yaml")
+        try "patch:\n  chord_duration: 0.35\n".write(to: patch, atomically: true, encoding: .utf8)
+        defer {
+            try? FileManager.default.removeItem(at: patch)
+            FrontendConfig.startMaintenance(engine, fullCheck: true)
+            engine.joinMaintenance()
+        }
+
+        var isInMaintenance: Bool?
+        var chordDuration: Double?
+        FrontendConfig.startMaintenance(engine, fullCheck: true) {
+            isInMaintenance = engine.isInMaintenance
+            chordDuration = ScribeSettings.load(from: engine)?.chordDuration
+        }
+        engine.joinMaintenance()
+        #expect(isInMaintenance == false)
+        #expect(chordDuration == 0.35)
+    }
+
     /// The window and the sessions follow the style of the schema in use.
     @Test func aSchemasStyleOverridesSquirrelYAML() throws {
         let engine = TestRime.engine

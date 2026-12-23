@@ -332,11 +332,13 @@ final class RimeService {
     func startMaintenance(fullCheck: Bool, after earlier: DeployCheck? = nil) {
         var check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine)
         if let earlier { check.include(earlier) }
-        let started = FrontendConfig.startMaintenance(engine, fullCheck: fullCheck)
-        if started { underway.append(.deploy(check)) }
-        settings = ScribeSettings.load(from: engine)
-        modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
-        if !started {
+        let started = FrontendConfig.startMaintenance(engine, fullCheck: fullCheck) {
+            settings = ScribeSettings.load(from: engine)
+            modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
+        }
+        if started {
+            underway.append(.deploy(check))
+        } else {
             loadAppearance()
         }
     }

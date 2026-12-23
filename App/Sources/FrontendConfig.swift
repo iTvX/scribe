@@ -7,15 +7,20 @@ import ScribeConfig
 enum FrontendConfig {
     static let files = ["squirrel.yaml", "scribe.yaml"]
 
-    /// Starts maintenance and, as Squirrel does, deploys the frontend's config
-    /// files with the user's patches while it runs. Settings apps change
-    /// scribe.custom.yaml and ask only for a reload, so every deploy goes
-    /// through here. Returns whether maintenance started.
+    /// Deploys the frontend's config files with the user's patches and starts
+    /// maintenance. Settings apps change scribe.custom.yaml and ask only for
+    /// a reload, so every deploy goes through here. Returns whether
+    /// maintenance started. `ready` runs in between, to read those files.
+    ///
+    /// Squirrel deploys them while maintenance runs. librime keeps its open
+    /// configs in a map without a lock, so using one here while its
+    /// maintenance thread does the same can crash.
     @discardableResult
-    static func startMaintenance(_ engine: LibrimeEngine, fullCheck: Bool) -> Bool {
-        guard engine.startMaintenance(fullCheck: fullCheck) else { return false }
+    static func startMaintenance(_ engine: LibrimeEngine, fullCheck: Bool, ready: () -> Void = {}) -> Bool {
+        engine.joinMaintenance()
         deploy(engine)
-        return true
+        ready()
+        return engine.startMaintenance(fullCheck: fullCheck)
     }
 
     /// Deploys the frontend's config files with the user's patches, without
