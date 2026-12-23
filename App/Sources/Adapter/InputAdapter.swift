@@ -42,13 +42,24 @@ struct KeyInput: Equatable, Sendable {
     var characters: String?
     var charactersIgnoringModifiers: String?
     var flags: MacModifierFlags
+    /// When the key went down or up, in seconds since the Mac started; 0 if
+    /// the event does not say.
+    var timestamp: TimeInterval
 
-    init(kind: Kind, keyCode: UInt16, characters: String?, charactersIgnoringModifiers: String?, flags: MacModifierFlags) {
+    init(
+        kind: Kind,
+        keyCode: UInt16,
+        characters: String?,
+        charactersIgnoringModifiers: String?,
+        flags: MacModifierFlags,
+        timestamp: TimeInterval = 0
+    ) {
         self.kind = kind
         self.keyCode = keyCode
         self.characters = characters
         self.charactersIgnoringModifiers = charactersIgnoringModifiers
         self.flags = flags
+        self.timestamp = timestamp
     }
 
     init(_ event: NSEvent) {
@@ -59,10 +70,18 @@ struct KeyInput: Equatable, Sendable {
                 keyCode: event.keyCode,
                 characters: event.characters,
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
-                flags: Self.flags(event.modifierFlags)
+                flags: Self.flags(event.modifierFlags),
+                timestamp: event.timestamp
             )
         case .flagsChanged:
-            self.init(kind: .flagsChanged, keyCode: event.keyCode, characters: nil, charactersIgnoringModifiers: nil, flags: Self.flags(event.modifierFlags))
+            self.init(
+                kind: .flagsChanged,
+                keyCode: event.keyCode,
+                characters: nil,
+                charactersIgnoringModifiers: nil,
+                flags: Self.flags(event.modifierFlags),
+                timestamp: event.timestamp
+            )
         default:
             self.init(kind: .other, keyCode: 0, characters: nil, charactersIgnoringModifiers: nil, flags: [])
         }
@@ -96,10 +115,19 @@ struct KeyInput: Equatable, Sendable {
 @MainActor
 final class InputAdapter {
     private static let capsLockKeyCode: UInt16 = 0x39
+    private static let functionKeyCode: UInt16 = 0x3f
 
     private let session: InputSession
     private let candidates: CandidatePresenting
     private var modifiers: MacModifierFlags = []
+    /// The modifier key that went down last, as long as Rime may take its
+    /// release for the end of a tap.
+    private var tap: Tap?
+    /// Whether the mouse was clicked between two event times. Rime cannot
+    /// know, and would take Shift held for a quick click for a tap of Shift.
+    var hasClick: (_ after: TimeInterval, _ before: TimeInterval) -> Bool = {
+        ClickMonitor.shared.hasClick(after: $0, before: $1)
+    }
     /// The client of the last event, for actions that come without one,
     /// such as a chord released after a delay.
     private var client: TextClient?
@@ -165,6 +193,7 @@ final class InputAdapter {
         if capsLockOn {
             modifiers.insert(.capsLock)
         }
+        tap = nil
         onStateChange?()
         guard case .named(let layout) = configuration.keyboardLayout else { return nil }
         return layout
@@ -202,13 +231,33 @@ final class InputAdapter {
                 characters: input.characters,
                 charactersIgnoringModifiers: input.charactersIgnoringModifiers,
                 flags: input.flags
-            ) else { return false }
+            ) else {
+                // A Command shortcut, say.
+                tap?.isCombination = true
+                return false
+            }
+            // Rime sees for itself that it was no tap.
+            tap = nil
             let result = session.handle(key)
             apply(result.actions, to: client)
             return result.handled
         case .flagsChanged:
+            if input.keyCode == Self.functionKeyCode {
+                // On a laptop, Fn makes an arrow key Home, End or a page key,
+                // which some editors keep for themselves.
+                tap?.isCombination = true
+            }
             guard input.flags != modifiers else { return false }
             for key in MacKeyTranslator.flagsChanged(keyCode: input.keyCode, from: modifiers, to: input.flags) {
+                var key = key
+                if !key.modifiers.contains(.release) {
+                    tap = Tap(start: input.timestamp)
+                } else {
+                    if isCombination(endingAt: input.timestamp) {
+                        key = key.asPartOfCombination
+                    }
+                    tap = nil
+                }
                 apply(session.handle(key).actions, to: client)
             }
             modifiers = input.flags
@@ -216,6 +265,26 @@ final class InputAdapter {
         case .other:
             return false
         }
+    }
+
+    /// A modifier key that is down.
+    private struct Tap {
+        /// When it went down, by the event's own time.
+        var start: TimeInterval
+        /// The client got a key with it that Rime did not see.
+        var isCombination = false
+    }
+
+    /// Whether the modifier key let go at `end` was held for a click, or for
+    /// a key that Rime did not see. The events' own times tell, not what has
+    /// happened by now: a slow app hands the release over late, when the next
+    /// click may have come already. Without good times, as from some remote
+    /// desktop tools, it counts as a tap, so that a real one is never lost.
+    private func isCombination(endingAt end: TimeInterval) -> Bool {
+        guard let tap else { return false }
+        if tap.isCombination { return true }
+        // Holding it for a second is no tap for Rime either.
+        return tap.start > 0 && end - tap.start < 1 && hasClick(tap.start, end)
     }
 
     /// Commits what was typed, unconverted, as when the client loses focus.

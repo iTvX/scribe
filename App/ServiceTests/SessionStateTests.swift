@@ -480,6 +480,98 @@ extension RecoveryTests {
             #expect(fixture.status.title == "A")
         }
     }
+
+    nonisolated private static let everyModifierSwitchesModes: @Sendable (String) -> String = {
+        $0.replacingOccurrences(of: "Control_L: noop", with: "Control_L: commit_code\n    Alt_L: commit_code\n    Super_L: commit_code")
+    }
+
+    /// Rime never hears of a click, so it would take any modifier key that
+    /// can switch modes, held for a quick click, for a tap of that key.
+    @Test(arguments: [
+        (0x38, .shift), (0x3c, .shift), (0x3b, .control), (0x3a, .option), (0x37, .command),
+    ] as [(UInt16, MacModifierFlags)], ["", "ni"])
+    func aQuickClickWithAModifierHeldDoesNotSwitchModes(key: (code: UInt16, flag: MacModifierFlags), input: String) throws {
+        let fixture = try SessionFixture(variants: ["scribe_keys": Self.everyModifierSwitchesModes])
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_keys")
+        let clicks = ClickMonitor()
+        a.adapter.hasClick = clicks.hasClick
+        fixture.activate(a)
+        fixture.type(input, into: a)
+
+        fixture.changeModifiers(key.code, key.flag, at: 100, in: a)
+        clicks.record(100.1)
+        fixture.changeModifiers(key.code, [], at: 100.2, in: a)
+        #expect(a.adapter.isASCIIMode == false)
+        #expect(fixture.engine.input(in: a.id) == input)
+        #expect(a.text.commits.isEmpty)
+
+        // The click is over: the next tap counts, and commits as ever.
+        fixture.changeModifiers(key.code, key.flag, at: 101, in: a)
+        fixture.changeModifiers(key.code, [], at: 101.1, in: a)
+        #expect(a.adapter.isASCIIMode == true)
+        #expect(a.text.commits == (input.isEmpty ? [] : [input]))
+    }
+
+    /// A slow app hands Shift over late, when the clicks before and after it
+    /// have been counted already. Only one between press and release matters.
+    @Test func aTapHandedOverLateStillSwitchesModes() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        let clicks = ClickMonitor()
+        a.adapter.hasClick = clicks.hasClick
+        fixture.activate(a)
+        clicks.record(99.9)
+        clicks.record(100.15)
+        fixture.changeModifiers(0x38, .shift, at: 100, in: a)
+        fixture.changeModifiers(0x38, [], at: 100.1, in: a)
+        #expect(a.adapter.isASCIIMode == true)
+    }
+
+    /// In doubt it is a tap: some remote desktop tools send no times.
+    @Test(arguments: [(0, 0), (0, 100.2), (100.2, 0), (100.2, 100), (5, 100.2), (.nan, 100.2), (100, .nan)] as [(TimeInterval, TimeInterval)])
+    func aTapWithoutGoodTimesStillSwitchesModes(press: TimeInterval, release: TimeInterval) throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        let clicks = ClickMonitor()
+        a.adapter.hasClick = clicks.hasClick
+        fixture.activate(a)
+        clicks.record(100.1)
+        fixture.changeModifiers(0x38, .shift, at: press, in: a)
+        fixture.changeModifiers(0x38, [], at: release, in: a)
+        #expect(a.adapter.isASCIIMode == true)
+    }
+
+    /// Shift+Home on a laptop is Shift+Fn+Left. An editor that keeps the
+    /// arrow for itself still lets Scribe see Fn.
+    @Test func shiftWithFnDoesNotSwitchModes() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.changeModifiers(0x38, .shift, in: a)
+        fixture.changeModifiers(0x3f, .shift, in: a)
+        fixture.changeModifiers(0x3f, .shift, in: a)
+        fixture.changeModifiers(0x38, [], in: a)
+        #expect(a.adapter.isASCIIMode == false)
+        fixture.tapShift(in: a)
+        #expect(a.adapter.isASCIIMode == true)
+    }
+
+    /// Rime does not get Command shortcuts either.
+    @Test func aCommandShortcutIsNoTapOfCommand() throws {
+        let fixture = try SessionFixture(variants: ["scribe_keys": Self.everyModifierSwitchesModes])
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_keys")
+        fixture.activate(a)
+        fixture.changeModifiers(0x37, .command, in: a)
+        #expect(!a.adapter.handle(KeyInput(kind: .keyDown, keyCode: 8, characters: "c", charactersIgnoringModifiers: "c",
+                                           flags: .command), client: a.text))
+        fixture.changeModifiers(0x37, [], in: a)
+        #expect(a.adapter.isASCIIMode == false)
+    }
 }
 
 @MainActor private final class SessionFixture {
@@ -576,9 +668,10 @@ extension RecoveryTests {
     }
 
     /// A modifier key goes down or up, leaving `flags` held.
-    func changeModifiers(_ keyCode: UInt16, _ flags: MacModifierFlags, in client: Client) {
+    func changeModifiers(_ keyCode: UInt16, _ flags: MacModifierFlags, at time: TimeInterval = 0, in client: Client) {
         #expect(!client.adapter.handle(KeyInput(kind: .flagsChanged, keyCode: keyCode, characters: nil,
-                                                charactersIgnoringModifiers: nil, flags: flags), client: client.text))
+                                                charactersIgnoringModifiers: nil, flags: flags, timestamp: time),
+                                       client: client.text))
     }
 
     func tapShift(in client: Client) {

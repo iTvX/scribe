@@ -197,3 +197,14 @@ public enum MacKeyTranslator {
         0x39: Keysym.capsLock,
     ]
 }
+
+extension KeyEvent {
+    /// This release of a modifier key, for one that was held for a click or
+    /// for a key Rime did not see. Such a release looks like the end of a
+    /// lone tap, which can switch modes. With two modifiers in it, librime's
+    /// ascii_composer takes it for part of a combination: it forgets the tap
+    /// and does nothing else.
+    public var asPartOfCombination: KeyEvent {
+        KeyEvent(keycode, modifiers: modifiers.union([.shift, .control]))
+    }
+}

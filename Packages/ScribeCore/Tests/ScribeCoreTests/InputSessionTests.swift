@@ -88,6 +88,22 @@ import Testing
         #expect(session.option("ascii_mode") == forgets)
     }
 
+    @Test(arguments: [false, true])
+    func rimeTakesAReleaseInACombinationForNoTap(isCombination: Bool) {
+        let session = InputSession(engine: TestRime.engine)
+        defer { session.close() }
+        for letter in "ni".unicodeScalars {
+            _ = session.handle(KeyEvent(Keysym.character(letter)))
+        }
+        _ = session.handle(KeyEvent(Keysym.shiftL, modifiers: .shift))
+        let release = KeyEvent(Keysym.shiftL, modifiers: .release)
+        let result = session.handle(isCombination ? release.asPartOfCombination : release)
+        #expect(!result.handled)
+        #expect(session.option("ascii_mode") == !isCombination)
+        #expect(result.actions.contains(.commit("ni")) == !isCombination)
+        #expect(result.actions.isEmpty == isCombination)
+    }
+
     @Test func theFirstKeyUsesTheSchemasPresentation() throws {
         session.onSchemaChange = { _ in
             self.session.presentation = .init(inlinePreedit: false, linear: true)

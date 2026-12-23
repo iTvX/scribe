@@ -55,9 +55,9 @@ final class CallLog: TextClient, CandidatePresenting {
         adapter = InputAdapter(session: session, candidates: log)
     }
 
-    func key(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+    func key(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = [], at time: TimeInterval = 0) -> NSEvent {
         NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time, windowNumber: 0, context: nil,
             characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
         )!
     }
@@ -66,9 +66,9 @@ final class CallLog: TextClient, CandidatePresenting {
         KeyInput(event)
     }
 
-    func flags(_ flags: NSEvent.ModifierFlags, code: UInt16) -> NSEvent {
+    func flags(_ flags: NSEvent.ModifierFlags, code: UInt16, at time: TimeInterval = 0) -> NSEvent {
         NSEvent.keyEvent(
-            with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+            with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: time, windowNumber: 0, context: nil,
             characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
         )!
     }
@@ -124,9 +124,13 @@ final class CallLog: TextClient, CandidatePresenting {
     }
 
     @Test func eventsAreCopiedFaithfully() {
-        let event = key("A", code: 0, flags: [.shift, .command])
-        #expect(KeyInput(event) == KeyInput(kind: .keyDown, keyCode: 0, characters: "A", charactersIgnoringModifiers: "A", flags: [.shift, .command]))
-        #expect(KeyInput(flags(.option, code: 58)).kind == .flagsChanged)
+        let event = key("A", code: 0, flags: [.shift, .command], at: 12.5)
+        #expect(KeyInput(event) == KeyInput(
+            kind: .keyDown, keyCode: 0, characters: "A", charactersIgnoringModifiers: "A", flags: [.shift, .command], timestamp: 12.5
+        ))
+        #expect(KeyInput(flags(.option, code: 58, at: 12.5)) == KeyInput(
+            kind: .flagsChanged, keyCode: 58, characters: nil, charactersIgnoringModifiers: nil, flags: .option, timestamp: 12.5
+        ))
     }
 
     @Test func commandShortcutsNeverReachRime() {
@@ -165,6 +169,41 @@ final class CallLog: TextClient, CandidatePresenting {
             KeyEvent(Keysym.shiftL, modifiers: .shift),
         ])
         #expect(log.calls.isEmpty)
+    }
+
+    /// Rime sees the key and cancels the tap itself, so the release stays as
+    /// it is: a chord schema may use it.
+    @Test func aReleaseAfterAKeyRimeSawIsLeftAlone() {
+        adapter.hasClick = { _, _ in true }
+        _ = adapter.handle(input(flags(.shift, code: 56, at: 100)), client: log)
+        _ = adapter.handle(input(key("N", code: 45, flags: .shift, at: 100.1)), client: log)
+        _ = adapter.handle(input(flags([], code: 56, at: 100.2)), client: log)
+        #expect(engine.processedKeys.last == KeyEvent(Keysym.shiftL, modifiers: .release))
+    }
+
+    @Test func aReleaseAfterAClickIsPartOfACombination() {
+        var asked: [[TimeInterval]] = []
+        adapter.hasClick = { asked.append([$0, $1]); return true }
+        #expect(!adapter.handle(input(flags(.shift, code: 56, at: 100)), client: log))
+        #expect(!adapter.handle(input(flags([], code: 56, at: 100.2)), client: log))
+        #expect(asked == [[100, 100.2]])
+        #expect(engine.processedKeys == [
+            KeyEvent(Keysym.shiftL, modifiers: .shift),
+            KeyEvent(Keysym.shiftL, modifiers: [.release, .shift, .control]),
+        ])
+    }
+
+    @Test func onlyClicksBetweenTwoTimesCount() {
+        let clicks = ClickMonitor()
+        #expect(!clicks.hasClick(after: 0, before: .infinity))
+        for time in 1...20 {
+            clicks.record(TimeInterval(time))
+        }
+        #expect(clicks.hasClick(after: 14.5, before: 15.5))
+        #expect(!clicks.hasClick(after: 15, before: 16))
+        #expect(!clicks.hasClick(after: 20.5, before: 21))
+        // Only the last few are kept.
+        #expect(!clicks.hasClick(after: 0, before: 12))
     }
 
     /// Activation brings no modifier event, so the Caps Lock state comes
