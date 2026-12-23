@@ -104,7 +104,8 @@ import Testing
             #expect(field() == nil)
             model.setFieldOpen(Self.format, true)
             try await settle()
-            window.makeFirstResponder(try #require(field()))
+            let opened = try #require(field())
+            window.makeFirstResponder(opened)
             let before = model.row(Self.format).value
             try await typing { $0.moveToEndOfDocument(nil); $0.insertText("!", replacementRange: $0.selectedRange()) }
             #expect(model.row(Self.format).value == before + "!")
@@ -298,7 +299,8 @@ import Testing
     @discardableResult func press() -> Bool { flag("accessibilityPerformPress") }
 
     static func all(in view: NSView) -> [PageElement] {
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        // As VoiceOver asks for them; without it SwiftUI makes no elements.
+        NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(true), with: "AXEnhancedUserInterface")
         func all(_ object: NSObject) -> [PageElement] {
             let element = PageElement(object: object)
             return [element] + ((element.get("accessibilityChildren") as? [NSObject]) ?? []).flatMap(all)
