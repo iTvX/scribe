@@ -26,6 +26,20 @@ import Testing
         #expect(CandidatePreview.render(Fixtures.pinyinPage, theme: Theme(), isDark: false, scale: 0) == nil)
     }
 
+    @Test func theSizeIsThatOfThePicture() throws {
+        for orientation in TextOrientation.allCases {
+            for layout in CandidateListLayout.allCases {
+                for size in [13.5, 36, 180] {
+                    var theme = Fixtures.wechatLight
+                    (theme.orientation, theme.layout, theme.candidateFont.pointSize) = (orientation, layout, size)
+                    let image = try #require(CandidatePreview.render(Fixtures.pinyinPage, theme: theme, isDark: true))
+                    #expect(CandidatePreview.size(of: Fixtures.pinyinPage, theme: theme) == image.size)
+                }
+            }
+        }
+        #expect(CandidatePreview.size(of: .init(entries: []), theme: Theme()) == nil)
+    }
+
     @Test func drawsAStatusMessage() throws {
         let long = try #require(CandidatePreview.render(status: "中文", theme: Fixtures.wechatLight, isDark: false))
         let short = try #require(CandidatePreview.render(status: "中", theme: Fixtures.wechatLight, isDark: false))

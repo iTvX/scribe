@@ -10,6 +10,15 @@ public enum CandidatePreview {
         render(PanelContent(snapshot), theme: theme, isDark: isDark, scale: scale)
     }
 
+    /// The size of `render`'s picture, for less than the picture costs.
+    public static func size(of snapshot: CandidateSnapshot, theme: Theme, scale: CGFloat = 2) -> CGSize? {
+        guard scale.isFinite, scale > 0 else { return nil }
+        // No colour changes a size.
+        let drawing = PanelTheme(theme, palette: SystemPalette(resolvingIn: NSAppearance(named: .aqua)!))
+        return PanelRenderer.pixelSize(of: PanelContent(snapshot), theme: drawing, scale: scale)
+            .map { CGSize(width: $0.width / scale, height: $0.height / scale) }
+    }
+
     /// The window as it announces something for a moment, such as 中文 after
     /// the input mode changed.
     public static func render(status: String, theme: Theme, isDark: Bool, scale: CGFloat = 2) -> NSImage? {
