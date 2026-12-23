@@ -70,6 +70,10 @@ public struct AppearanceEditor: Sendable {
         state = AppearanceState(settings: settings, edits: edits)
         followsLight = state.darkID == nil || state.darkID == state.lightID
         refresh()
+        for theme in themes where theme.isCopy && settings.scribe.node(at: "themes/\(theme.id)") == nil {
+            guard let source = theme.copiedFrom, let name = theme.name else { continue }
+            madeCopies[theme.id] = newCopy(of: source, name: name, withDark: copy(theme.id).node(at: "dark") != nil)
+        }
     }
 
     private mutating func refresh() {
@@ -409,23 +413,30 @@ public struct AppearanceEditor: Sendable {
         return settings.squirrel.node(at: "preset_color_schemes/\(id)").flatMap(ThemeCopy.theme(fromPreset:))
     }
 
+    /// A copy of a theme before any edit.
+    private func newCopy(of id: String, name: String, withDark: Bool) -> ConfigNode? {
+        guard let theme = theme(id)?.withoutNulls else { return nil }
+        return (withDark ? theme : theme.removing("dark"))
+            .setting("name", to: .scalar(name))
+            .setting(ThemeCopy.markKey, to: "true")
+            .setting(ThemeCopy.sourceKey, to: .scalar(id))
+    }
+
     /// Copies themes and selects the copies wherever the originals are
     /// selected, which changes nothing to see. The caller writes the edit; an
     /// edit of the same key already waiting under `appearance` is part of it.
     private mutating func makeCopies(of ids: [String], movingEditOf path: String) {
         var copies = NewCopies(originals: ids.map(name(of:)), before: edits)
         for id in ids {
-            guard let info = info(id), var node = theme(id)?.withoutNulls else { continue }
+            guard let info = info(id) else { continue }
             let uses = state.looks.map { !$0.isForced && originalID(of: $0) == id }
             let (isLight, isDark) = (uses[0], uses.dropFirst().first == true)
             // Its own dark palette comes along with a light theme unless
             // `dark_theme` says otherwise: leave out one that is not in use.
-            if !isDark, state.scribe.string(at: Self.darkThemePath) == nil { node = node.removing("dark") }
+            let withDark = isDark || state.scribe.string(at: Self.darkThemePath) != nil
             let (copyID, copyName) = ThemeCopy.identity(
                 for: info, among: themes, savedIDs: Set(settings.scribe.mapKeys(at: "themes") ?? []))
-            node = node.setting("name", to: .scalar(copyName))
-                .setting(ThemeCopy.markKey, to: "true")
-                .setting(ThemeCopy.sourceKey, to: .scalar(id))
+            guard let node = newCopy(of: id, name: copyName, withDark: withDark) else { continue }
             copies.untouched[copyID] = node
             madeCopies[copyID] = node
             edits.stage("themes/\(copyID)", node)

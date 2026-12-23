@@ -142,6 +142,22 @@ struct AppearanceEditorTests {
         #expect(editor.edits.isEmpty)
     }
 
+    /// Another window that takes over the edits knows which copies are new.
+    @Test func copiesOfAnEarlierWindowGoWithTheirEditToo() {
+        let before = Self.editor()
+        var editor = before
+        editor.set(Self.fontSize, to: "25")
+        var next = AppearanceEditor(settings: before.settings, edits: editor.edits)
+        #expect(next.appearance == editor.appearance)
+        next.reset(Self.fontSize)
+        expectSame(next, before)
+        // A saved copy stays: only the user deletes it.
+        next = Self.saved(editor)
+        next.reset(Self.fontSize)
+        #expect(next.themes.filter(\.isCopy).count == 2)
+        #expect(next.lightThemeID == editor.lightThemeID)
+    }
+
     /// A key the themes leave out, edited before another edit made the copies.
     @Test func anEditFromBeforeTheCopiesCanStillBeTakenBack() {
         let path = "appearance/line_spacing"
