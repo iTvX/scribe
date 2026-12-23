@@ -210,8 +210,8 @@ struct AppearanceEditorTests {
             #expect(editor.themes.filter(\.isCopy).count == 2)
             let second = first == Self.fontSize ? "appearance/corner_radius" : Self.fontSize
             editor.reset(first)
-            // The light copy has the later edit too.
-            #expect(editor.themes.filter(\.isCopy).map(\.copiedFrom) == (first == Self.fontSize ? ["a"] : ["a", "b"]))
+            // Each theme only has the edit of what it sets.
+            #expect(editor.themes.filter(\.isCopy).map(\.copiedFrom) == (first == Self.fontSize ? ["a"] : ["b"]))
             #expect(!editor.row(first).isEdited)
             #expect(editor.row(second).isEdited)
             editor.reset(second)
@@ -316,6 +316,40 @@ struct AppearanceEditorTests {
             // The general size stays, for the theme that sets none.
             if dark != "plain" { #expect(editor.appearance.dark == before.dark) }
         }
+    }
+
+    /// What neither a copy nor its original sets is a general setting, for
+    /// other themes too, whether it was edited before the copy was made or after.
+    @Test func whatACopyLeavesOutStaysGeneral() {
+        let path = "appearance/line_spacing"
+        var before = Self.editor()
+        before.set(path, to: "9")
+        before.set(Self.fontSize, to: "25")
+        var after = Self.editor()
+        after.set(Self.fontSize, to: "25")
+        after.set(path, to: "9")
+        #expect(before.edits == after.edits)
+        for var editor in [before, Self.saved(before), Self.saved(after)] {
+            #expect(editor.row(path).value == "9")
+            #expect(editor.row(path).canReset)
+            #expect(editor.themes.filter(\.isCopy).allSatisfy { editor.gallery.appearance(of: $0.id).light.lineSpacing == 9 })
+            #expect(editor.gallery.appearance(of: "plain").light.lineSpacing == 9)
+            editor.reset(path)
+            #expect(editor.row(path).value == "5")
+            #expect(!editor.row(path).canReset)
+        }
+        // A value that an older version wrote into the copy stays there.
+        var older = Self.saved(after)
+        let copy = older.lightThemeID
+        older = Self.editor(entries: older.settings.customEntries.merging(
+            ["themes/\(copy)": older.settings.scribe.node(at: "themes/\(copy)")!.setting("style/line_spacing", to: "3")]) { $1 })
+        #expect(older.row(path).value == "3")
+        older.set(path, to: "4")
+        #expect(older.appearance.light.lineSpacing == 4)
+        #expect(older.appearance.dark?.lineSpacing == 4)
+        older.reset(path)
+        #expect(older.appearance.light.lineSpacing == 5)
+        #expect(!older.row(path).canReset)
     }
 
     @Test func resetInACopyIsTheOriginalsValueOrTheGeneralOne() {
@@ -706,10 +740,7 @@ extension AppearanceSettingsTests {
             let reloaded = try load()
             #expect(reloaded.appearance == editor.appearance)
             #expect(reloaded.lightThemeID == editor.lightThemeID)
-            // An unsaved general edit that shows through a copy can be taken
-            // back; saved, it is the general value that the copy goes back to.
-            let usesCopy = editor.themes.contains { $0.isCopy && [editor.lightThemeID, editor.darkThemeID].contains($0.id) }
-            for key in keys where !(usesCopy && editor.edits.contains(key)) {
+            for key in keys {
                 #expect(reloaded.row(key).canReset == editor.row(key).canReset, "\(key)")
             }
             editor = reloaded

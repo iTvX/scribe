@@ -179,12 +179,15 @@ public struct AppearanceEditor: Sendable {
         guard let (key, perTheme) = ScribeKeyMap.appearanceKeys[path] else { return .general }
         let isSetBySchema = settings.schemaStyle?.node(at: key.squirrel) != nil
         if perTheme {
-            let hasOwnValue = state.ownValue(of: look, for: key, in: settings) != nil
             if look.origin == .scribe, state.isCopy(look.id) {
-                // An edit from before the copy was made still shows through it.
-                return edits.contains(path) && !hasOwnValue && !isSetBySchema ? .general : .copy(look.id)
+                // What neither the copy nor its original sets is no matter of
+                // the theme, unless only the theme beats the schema.
+                let copy = copy(look.id), original = originals[look.id] ?? .map([:])
+                let isOfTheme = Self.places(of: key, in: copy, or: original)
+                    .contains { copy.node(at: $0) != nil || original.node(at: $0) != nil }
+                return isOfTheme || isSetBySchema ? .copy(look.id) : .general
             }
-            if hasOwnValue {
+            if state.ownValue(of: look, for: key, in: settings) != nil {
                 return look.isForced ? .locked(.schemaChoosesTheme) : .newCopy(originalID(of: look))
             }
         }
