@@ -488,6 +488,22 @@ extension RecoveryTests {
         #expect(fixture.status.title == "中")
     }
 
+    /// Caps Lock reported as on for a moment, while it only switched the
+    /// input source, must not leave the window in ASCII.
+    @Test func capsLockThatWasNotOnAfterAllIsUndone() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        a.adapter.deactivate(client: a.text)
+        fixture.activate(a, capsLockOn: true)
+        #expect(a.adapter.isASCIIMode == true)
+        fixture.type("n", into: a)
+        #expect(a.adapter.isASCIIMode == false)
+        #expect(fixture.engine.input(in: a.id) == "n")
+        #expect(fixture.status.title == "中")
+    }
+
     /// The user's own choice stays, whatever Caps Lock did in the meantime.
     @Test func aModeChosenWithShiftOutlivesCapsLockElsewhere() throws {
         let fixture = try SessionFixture()

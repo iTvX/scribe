@@ -230,6 +230,24 @@ final class CallLog: TextClient, CandidatePresenting {
         #expect(log.calls.isEmpty)
     }
 
+    /// The Caps Lock key can be the one that switches to Scribe. Should the
+    /// hardware report it as on right then, the first key says better.
+    @Test func theFirstKeyCorrectsCapsLock() {
+        let told = KeyEvent(Keysym.capsLock)
+        let corrected = KeyEvent(Keysym.capsLock, modifiers: .capsLock)
+        adapter.activate(capsLockOn: false)
+        adapter.activate(capsLockOn: true)
+        #expect(engine.processedKeys.suffix(1) == [told])
+        _ = adapter.handle(input(key("n", code: 45)), client: log)
+        #expect(engine.processedKeys.suffix(2) == [corrected, KeyEvent(0x6e)])
+        // Only the first one: a tool that types without the flag changes nothing later.
+        adapter.activate(capsLockOn: true)
+        _ = adapter.handle(input(key("N", code: 45, flags: .capsLock)), client: log)
+        let count = engine.processedKeys.count
+        _ = adapter.handle(input(key("n", code: 45)), client: log)
+        #expect(engine.processedKeys.count == count + 1)
+    }
+
     /// Keys let go in another window never reach this adapter. What it saw
     /// last must not swallow the next press: activation reads the modifiers
     /// held now.

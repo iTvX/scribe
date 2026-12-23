@@ -120,6 +120,9 @@ final class InputAdapter {
     private let session: InputSession
     private let candidates: CandidatePresenting
     private var modifiers: MacModifierFlags = []
+    /// Rime was told about Caps Lock from what the hardware said at the
+    /// activation, and no event has confirmed it yet.
+    private var isCapsLockUnconfirmed = false
     /// The modifier key that went down last, as long as Rime may take its
     /// release for the end of a tap.
     private var tap: Tap?
@@ -197,6 +200,7 @@ final class InputAdapter {
             if !isStillHeld {
                 session.forgetHeldModifiers()
             }
+            isCapsLockUnconfirmed = capsLockOn != modifiers.contains(.capsLock)
             updateCapsLock(capsLockOn)
         }
         modifiers = capsLockOn ? held.union(.capsLock) : held
@@ -220,6 +224,17 @@ final class InputAdapter {
         }
     }
 
+    /// The first key carries the state it was typed with, and that one counts.
+    /// Caps Lock can also be the key that switches input sources, and the
+    /// hardware may still report it as on right then.
+    private func confirmCapsLock(_ flags: MacModifierFlags) {
+        guard isCapsLockUnconfirmed else { return }
+        isCapsLockUnconfirmed = false
+        guard flags.contains(.capsLock) != modifiers.contains(.capsLock) else { return }
+        updateCapsLock(flags.contains(.capsLock))
+        modifiers.formSymmetricDifference(.capsLock)
+    }
+
     /// Returns whether the key was consumed. Command shortcuts and modifier
     /// events always reach the client, so its idea of the held modifiers
     /// stays right. That includes an event that changes no modifier, which
@@ -232,6 +247,7 @@ final class InputAdapter {
         session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         switch input.kind {
         case .keyDown:
+            confirmCapsLock(input.flags)
             guard let key = MacKeyTranslator.keyDown(
                 keyCode: input.keyCode,
                 characters: input.characters,
@@ -248,6 +264,7 @@ final class InputAdapter {
             apply(result.actions, to: client)
             return result.handled
         case .flagsChanged:
+            isCapsLockUnconfirmed = false
             if input.keyCode == Self.functionKeyCode {
                 // On a laptop, Fn makes an arrow key Home, End or a page key,
                 // which some editors keep for themselves.
