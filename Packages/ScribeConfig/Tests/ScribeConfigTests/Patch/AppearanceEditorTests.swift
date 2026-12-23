@@ -207,6 +207,33 @@ struct AppearanceEditorTests {
         #expect(before.isEmpty)
     }
 
+    /// "wechat:dark" is how a dark palette can be the theme for light mode.
+    @Test func aDarkPaletteChosenByItselfGetsACopyToo() {
+        for dark in [nil, "wechat", "wechat:dark", "plain"] {
+            var entries: [String: ConfigNode] = ["themes/wechat": Self.wechat, "appearance/theme": "wechat:dark"]
+            entries["appearance/dark_theme"] = dark.map { .scalar($0) }
+            var editor = Self.editor(entries: entries)
+            let before = editor.appearance
+            #expect(editor.row(Self.fontSize).copiesFirst.first == "微信键盘")
+            editor.set(Self.fontSize, to: "24")
+            #expect(editor.newCopies?.originals.first == "微信键盘")
+            #expect(editor.appearance.light.candidateFont.pointSize == 24)
+            #expect(editor.appearance.dark?.candidateFont.pointSize == 24)
+            #expect(editor.appearance.light.colors == before.light.colors)
+            #expect(editor.appearance.dark?.colors == before.dark?.colors)
+            editor = Self.saved(editor)
+            #expect(editor.appearance.light.candidateFont.pointSize == 24)
+            #expect(editor.canDeleteCopy(editor.lightThemeID))
+            var reset = editor
+            reset.reset(Self.fontSize)
+            #expect(reset.row(Self.fontSize).value == "17")
+            for copy in editor.themes where copy.isCopy { editor.deleteCopy(copy.id) }
+            #expect(editor.appearance.light == before.light)
+            // The general size stays, for the theme that sets none.
+            if dark != "plain" { #expect(editor.appearance.dark == before.dark) }
+        }
+    }
+
     @Test func resetInACopyIsTheOriginalsValueOrTheGeneralOne() {
         var editor = Self.editor()
         editor.set(Self.fontSize, to: "25")

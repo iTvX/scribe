@@ -150,7 +150,12 @@ public struct AppearanceEditor: Sendable {
     }
 
     private func name(of id: String) -> String {
-        themes.first { $0.id == id }.map { ThemeCopy.shortName(of: $0, among: themes) } ?? id
+        info(id).map { ThemeCopy.shortName(of: $0, among: themes) } ?? id
+    }
+
+    /// A theme by its ID, or by its dark palette's, "wechat:dark".
+    private func info(_ id: String) -> ThemeInfo? {
+        themes.first { $0.id == id } ?? themes.first { $0.hasDark && "\($0.id):dark" == id }
     }
 
     // MARK: - Where an edit goes
@@ -170,10 +175,16 @@ public struct AppearanceEditor: Sendable {
         if perTheme {
             if look.origin == .scribe, state.isCopy(look.id) { return .copy(look.id) }
             if state.ownValue(of: look, for: key, in: settings) != nil {
-                return look.isForced ? .locked(.schemaChoosesTheme) : .newCopy(look.id)
+                return look.isForced ? .locked(.schemaChoosesTheme) : .newCopy(originalID(of: look))
             }
         }
         return settings.schemaStyle?.node(at: key.squirrel) == nil ? .general : .locked(.schemaSetsKey)
+    }
+
+    /// What a copy for a look is made from: its theme, or only the dark
+    /// palette where that is the light theme.
+    private func originalID(of look: AppearanceState.Look) -> String {
+        look.isDarkPalette && state.lightID == "\(look.id):dark" ? state.lightID : look.id
     }
 
     /// Where an edit of a key has to go to show in both looks, without repeats.
@@ -376,8 +387,11 @@ public struct AppearanceEditor: Sendable {
 
     /// A theme of either file as a Scribe theme.
     private func theme(_ id: String) -> ConfigNode? {
-        state.scribe.node(at: "themes/\(id)")
-            ?? settings.squirrel.node(at: "preset_color_schemes/\(id)").flatMap(ThemeCopy.theme(fromPreset:))
+        if let theme = state.scribe.node(at: "themes/\(id)") { return theme }
+        if id.hasSuffix(":dark"), let theme = state.scribe.node(at: "themes/\(id.dropLast(5))"), let dark = theme.node(at: "dark") {
+            return theme.setting("light", to: dark).removing("dark")
+        }
+        return settings.squirrel.node(at: "preset_color_schemes/\(id)").flatMap(ThemeCopy.theme(fromPreset:))
     }
 
     /// Copies themes and selects the copies wherever the originals are
@@ -386,8 +400,9 @@ public struct AppearanceEditor: Sendable {
     private mutating func makeCopies(of ids: [String], movingEditOf path: String) {
         var copies = NewCopies(originals: ids.map(name(of:)), before: edits)
         for id in ids {
-            guard let info = themes.first(where: { $0.id == id }), var node = theme(id)?.withoutNulls else { continue }
-            let (isLight, isDark) = (state.lightID == id, state.darkID == id)
+            guard let info = info(id), var node = theme(id)?.withoutNulls else { continue }
+            let uses = state.looks.map { !$0.isForced && originalID(of: $0) == id }
+            let (isLight, isDark) = (uses[0], uses.dropFirst().first == true)
             // Its own dark palette comes along with a light theme unless
             // `dark_theme` says otherwise: leave out one that is not in use.
             if !isDark, state.scribe.string(at: Self.darkThemePath) == nil { node = node.removing("dark") }
@@ -450,7 +465,7 @@ public struct AppearanceEditor: Sendable {
     /// known original, what squirrel.yaml selects.
     public mutating func deleteCopy(_ id: String) {
         guard canDeleteCopy(id) else { return }
-        let source = themes.first { $0.id == id }?.copiedFrom.flatMap { source in themes.contains { $0.id == source } ? source : nil }
+        let source = info(id)?.copiedFrom.flatMap { info($0) == nil ? nil : $0 }
         let (isLight, isDark) = (state.lightID == id, state.darkID == id && darkThemeID != nil)
         newCopies = nil
         edits.drop("themes/\(id)")
