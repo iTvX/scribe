@@ -16,14 +16,15 @@ struct AppearanceEditorTests {
         ],
     ]
 
-    static func editor(_ scribe: ConfigNode = [:], schemaStyle: ConfigNode? = nil, entries: [String: ConfigNode] = [:]) -> AppearanceEditor {
+    static func editor(_ scribe: ConfigNode = [:], schemaStyle: ConfigNode? = nil, entries: [String: ConfigNode] = [:],
+                       squirrel: ConfigNode = squirrel) -> AppearanceEditor {
         AppearanceEditor(settings: AppearanceSettings(
             squirrel: squirrel, scribe: entries.keys.sorted().reduce(scribe) { $0.setting($1, to: entries[$1]!) },
             schemaStyle: schemaStyle, customKeys: entries.keys.sorted(), customEntries: entries))
     }
 
     /// The editor after a save and a reload.
-    static func saved(_ editor: AppearanceEditor) -> AppearanceEditor {
+    static func saved(_ editor: AppearanceEditor, squirrel: ConfigNode = squirrel) -> AppearanceEditor {
         let (changes, _) = editor.changesToSave
         var entries = editor.settings.customEntries
         for change in changes {
@@ -34,7 +35,7 @@ struct AppearanceEditorTests {
             case .remove(let key): entries.removeValue(forKey: key)
             }
         }
-        return self.editor(schemaStyle: editor.settings.schemaStyle, entries: entries)
+        return self.editor(schemaStyle: editor.settings.schemaStyle, entries: entries, squirrel: squirrel)
     }
 
     /// The editor in the window that an update opens again.
@@ -531,6 +532,122 @@ struct AppearanceEditorTests {
         #expect(Self.saved(editor).settings.customKeys == ["appearance/theme", "themes/wechat"])
         editor.selectTheme("light")
         #expect(editor.appearance == original.appearance)
+    }
+
+    /// In the gallery for dark mode the light theme is a theme like the others.
+    @Test func theLightThemeCanBeChosenForDarkModeToo() {
+        // Without a dark theme in squirrel.yaml, and with the same one there.
+        for style in [["color_scheme": "light"], ["color_scheme": "light", "color_scheme_dark": "light"]] as [ConfigNode] {
+            let squirrel = Self.squirrel.setting("style", to: style)
+            func open(_ entries: [String: ConfigNode]) -> AppearanceEditor {
+                AppearanceEditor(settings: AppearanceSettings(
+                    squirrel: squirrel, scribe: entries.keys.sorted().reduce([:]) { $0.setting($1, to: entries[$1]!) },
+                    schemaStyle: nil, customKeys: entries.keys.sorted(), customEntries: entries))
+            }
+            var editor = open([:])
+            #expect(editor.darkThemeID == nil)
+            editor.selectDarkTheme("light")
+            #expect(editor.darkThemeID == "light")
+            #expect(editor.row("appearance/dark_theme").isEdited)
+            #expect(editor.edits.changes == [.set("appearance/dark_theme", "light")])
+            // An earlier window's edits, and the saved file, say the same.
+            #expect(AppearanceEditor(settings: editor.settings, edits: editor.edits).darkThemeID == "light")
+            editor = open(["appearance/dark_theme": "light"])
+            #expect(editor.darkThemeID == "light" && editor.edits.isEmpty)
+            editor.selectDarkTheme("light")
+            #expect(editor.edits.isEmpty)
+            // It stays when the light theme changes, and a copy is one for both.
+            editor.selectTheme("plain")
+            #expect(editor.darkThemeID == "light" && editor.appearance.dark?.colorSchemeID == "light")
+            editor.selectTheme("light")
+            editor.set(Self.fontSize, to: "25")
+            #expect(editor.lightThemeID == "light_custom" && editor.darkThemeID == "light_custom")
+            editor.reset(Self.fontSize)
+            #expect(editor.edits.isEmpty && editor.darkThemeID == "light")
+            // Following is still there to choose.
+            editor.selectDarkTheme(nil)
+            #expect(editor.darkThemeID == nil && editor.row("appearance/dark_theme").isEdited)
+            #expect(editor.edits.changes == [.remove("appearance/dark_theme")])
+            editor.selectTheme("plain")
+            #expect(editor.darkThemeID == nil && editor.appearance.dark.map { $0.colorSchemeID == "plain" } != false)
+        }
+        // A theme with a dark palette of its own.
+        for squirrel in [Self.squirrel, Self.squirrel.setting("style", to: ["color_scheme": "light"])] {
+            var editor = Self.editor(entries: ["themes/wechat": Self.wechat, "appearance/theme": "wechat"], squirrel: squirrel)
+            #expect(editor.darkThemeID == nil)
+            let look = editor.appearance
+            editor.selectDarkTheme("wechat")
+            #expect(editor.darkThemeID == "wechat" && editor.appearance == look)
+            var other = editor
+            other.selectTheme("plain")
+            #expect(other.darkThemeID == "wechat" && other.appearance.dark == look.dark)
+            // Saved, it is the same as following where squirrel.yaml has another dark theme.
+            editor = Self.saved(editor, squirrel: squirrel)
+            #expect(editor.darkThemeID == (squirrel == Self.squirrel ? nil : "wechat") && editor.appearance == look)
+        }
+    }
+
+    /// Chosen, a theme stays the dark one, and followed, the light theme is
+    /// the dark one, whatever else was done, saved or opened again before.
+    @Test(arguments: 1...10) func darkModeHasTheThemeChosenForIt(seed: UInt64) {
+        let ids = ["light", "dark", "plain", "wechat", "native"]
+        let styles: [ConfigNode] = [
+            ["color_scheme": "light"], ["color_scheme": "light", "color_scheme_dark": "light"],
+            ["color_scheme": "light", "color_scheme_dark": "dark"], ["color_scheme": "light", "color_scheme_dark": "plain"],
+        ]
+        var random = Seeded(state: seed)
+        for style in styles {
+            let squirrel = Self.squirrel.setting("style", to: style)
+            let hasSquirrelDark = style.string(at: "color_scheme_dark") != nil
+            var editor = Self.editor(entries: ["themes/wechat": Self.wechat], squirrel: squirrel)
+            // What the user wants: a theme, "" to follow, nil for what the file had.
+            var wish: String?
+            var steps: [String] = []
+            for _ in 0..<40 {
+                let id = ids.randomElement(using: &random)!
+                switch Int.random(in: 0..<9, using: &random) {
+                case 0...2:
+                    editor.selectTheme(id)
+                    steps.append("light \(id)")
+                case 3, 4:
+                    editor.selectDarkTheme(id)
+                    wish = id
+                    steps.append("dark \(id)")
+                case 5:
+                    editor.selectDarkTheme(nil)
+                    wish = ""
+                    steps.append("follow")
+                case 6:
+                    let before = (editor.appearance, editor.darkThemeID)
+                    editor.set(Self.fontSize, to: "33")
+                    #expect(editor.appearance.light.candidateFont.pointSize == 33, "\(style) \(steps)")
+                    if editor.newCopies != nil, Bool.random(using: &random) { editor.undoCopies() } else { editor.reset(Self.fontSize) }
+                    #expect(editor.appearance == before.0 && editor.darkThemeID == before.1, "\(style) \(steps)")
+                    steps.append("copy and undo")
+                default:
+                    let isSave = Bool.random(using: &random)
+                    let (look, dark) = (editor.appearance, editor.darkThemeID)
+                    editor = isSave ? Self.saved(editor, squirrel: squirrel) : Self.reopened(editor)
+                    steps.append(isSave ? "save" : "open again")
+                    #expect(editor.appearance == look, "\(style) \(steps)")
+                    if hasSquirrelDark, dark == nil || dark == editor.lightThemeID {
+                        // The file may say the same for both, and it looks the same.
+                        #expect([nil, editor.lightThemeID].contains(editor.darkThemeID), "\(style) \(steps)")
+                        wish = wish == nil ? nil : editor.darkThemeID ?? ""
+                    } else {
+                        #expect(editor.darkThemeID == dark, "\(style) \(steps)")
+                    }
+                    // Not named, it is squirrel.yaml's own dark theme again.
+                    let file = editor.settings.scribe(with: editor.edits.pending)
+                    if hasSquirrelDark, file.string(at: "appearance/dark_theme") == nil { wish = nil }
+                }
+                guard let wish else { continue }
+                #expect(editor.darkThemeID == (wish.isEmpty ? nil : wish), "\(style) \(steps)")
+                if wish.isEmpty, let dark = editor.appearance.dark {
+                    #expect([editor.lightThemeID, "\(editor.lightThemeID):dark"].contains(dark.colorSchemeID ?? "native"), "\(style) \(steps)")
+                }
+            }
+        }
     }
 
     @Test func whatTheSchemaDecidesIsLocked() {

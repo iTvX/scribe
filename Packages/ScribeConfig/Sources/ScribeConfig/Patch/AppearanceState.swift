@@ -26,10 +26,16 @@ struct AppearanceState: Equatable, Sendable {
     /// Whether dark mode has the light theme's own dark palette because
     /// nothing in scribe.yaml names a dark theme.
     let hasPaletteOfLight: Bool
+    /// Whether scribe.yaml itself names the dark theme.
+    let namesDark: Bool
     /// Whether dark mode has the light theme, and is meant to have the next
     /// one too. Not if it only has it because of the theme that is selected,
     /// and squirrel.yaml's own dark theme would be back with squirrel.yaml's
-    /// light one: one with a dark palette, or squirrel.yaml's dark theme.
+    /// light one: one with a dark palette, or squirrel.yaml's dark theme. Nor
+    /// if scribe.yaml names the light theme though following it needs no name:
+    /// then the user chose it for dark mode, where it stays. Where
+    /// squirrel.yaml has a dark theme of its own, following needs the name
+    /// too; that counts as following.
     let followsLight: Bool
 
     init(settings: AppearanceSettings, edits: AppearanceEdits) {
@@ -62,10 +68,14 @@ struct AppearanceState: Equatable, Sendable {
         let squirrelLight = settings.squirrel.string(at: "style/color_scheme") ?? "native"
         let squirrelDark = settings.squirrel.string(at: "style/color_scheme_dark")
         lightID = ownLight ?? squirrelLight
-        hasPaletteOfLight = ownDark == nil && ownLight.map { isScribeTheme($0) && hasDarkPalette($0) } == true
-        darkID = ownDark ?? (hasPaletteOfLight ? ownLight : squirrelDark)
-        followsLight = (darkID == nil || darkID == lightID)
-            && (ownDark != nil || squirrelDark == nil || squirrelDark == squirrelLight)
+        let lightHasPalette = ownLight.map { isScribeTheme($0) && hasDarkPalette($0) } == true
+        let unnamedDark = lightHasPalette ? ownLight : squirrelDark
+        hasPaletteOfLight = ownDark == nil && lightHasPalette
+        darkID = ownDark ?? unnamedDark
+        namesDark = ownDark != nil
+        let squirrelHasOwnDark = squirrelDark != nil && squirrelDark != squirrelLight
+        let needsName = squirrelHasOwnDark || unnamedDark != nil && unnamedDark != lightID
+        followsLight = darkID == nil || darkID == lightID && namesDark == needsName
     }
 
     func isCopy(_ id: String) -> Bool {

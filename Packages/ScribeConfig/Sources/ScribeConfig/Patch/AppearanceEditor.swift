@@ -52,7 +52,11 @@ public struct AppearanceEditor: Sendable {
     /// Whether dark mode is to have whatever theme is the light one. Kept
     /// apart from the state, where it also looks so for a moment when the user
     /// tries the dark theme as the light one.
-    private var followsLight = false
+    private var followsLight: Bool
+    private let followedWhenLoaded: Bool
+    /// Whether the dark theme was chosen since the page was loaded. Then it
+    /// stays, even beside a light theme that brings a dark palette.
+    private var hasChosenDark = false
     private let presets: [ThemeInfo]
     /// The copies made since the last save, as made, by ID.
     private var madeCopies: [String: ConfigNode] = [:]
@@ -68,7 +72,8 @@ public struct AppearanceEditor: Sendable {
         self.edits = edits
         presets = presetThemes(in: settings.squirrel)
         state = AppearanceState(settings: settings, edits: edits)
-        followsLight = state.followsLight && (edits.contains(Self.darkThemePath) || isFollowingWhenLoaded)
+        followedWhenLoaded = edits.isEmpty ? state.followsLight : AppearanceState(settings: settings, edits: AppearanceEdits()).followsLight
+        followsLight = state.followsLight && (edits.contains(Self.darkThemePath) || followedWhenLoaded)
         refresh()
         for theme in themes where theme.isCopy && settings.scribe.node(at: "themes/\(theme.id)") == nil {
             guard let source = theme.copiedFrom, let name = theme.name else { continue }
@@ -141,13 +146,9 @@ public struct AppearanceEditor: Sendable {
         let isDark = path == Self.darkThemePath
         let isLocked = settings.schemaStyle?.string(at: isDark ? "color_scheme_dark" : "color_scheme") != nil
         // Going along with the light theme is no edit of its own.
-        let stillFollows = isDark && darkThemeID == nil && isFollowingWhenLoaded
+        let stillFollows = isDark && darkThemeID == nil && followedWhenLoaded
         return Row(value: isDark ? darkThemeID ?? "" : lightThemeID, isEdited: edits.contains(path) && !stillFollows,
                    canReset: !isLocked && canResetGeneral(path), lock: isLocked ? .schemaSetsKey : nil, copiesFirst: [])
-    }
-
-    private var isFollowingWhenLoaded: Bool {
-        AppearanceState(settings: settings, edits: AppearanceEdits()).followsLight
     }
 
     private func canResetGeneral(_ path: String) -> Bool {
@@ -273,6 +274,7 @@ public struct AppearanceEditor: Sendable {
             refresh()
             if path == Self.darkThemePath {
                 followsLight = state.followsLight
+                hasChosenDark = false
             } else if followsLight {
                 followLightTheme()
             }
@@ -299,23 +301,27 @@ public struct AppearanceEditor: Sendable {
     public mutating func selectTheme(_ id: String) {
         guard row(Self.themePath).lock == nil, id != state.lightID else { return }
         newCopies = nil
+        let dark = hasChosenDark ? state.darkID : nil
         stageTheme(id)
-        if followsLight { followLightTheme() }
+        if followsLight { followLightTheme() } else if let dark { stageDarkTheme(dark) }
     }
 
-    /// Selects the dark theme; nil makes it follow the light one.
+    /// Selects the dark theme; nil makes it follow the light one. The theme
+    /// that is the light one too can be chosen like any other.
     public mutating func selectDarkTheme(_ id: String?) {
         guard row(Self.darkThemePath).lock == nil else { return }
         newCopies = nil
-        guard let id, id != state.lightID else { return followLightTheme() }
+        guard let id else { return followLightTheme() }
         followsLight = false
+        hasChosenDark = true
         stageDarkTheme(id)
     }
 
     private mutating func stageDarkTheme(_ id: String) {
         edits.drop(Self.darkThemePath)
         refresh()
-        if state.darkID != id {
+        // Not named, the light theme would only be followed, or lend its palette.
+        if state.darkID != id || !state.namesDark && (state.followsLight || state.hasPaletteOfLight) {
             edits.stage(Self.darkThemePath, .scalar(id))
             refresh()
         }
@@ -336,19 +342,20 @@ public struct AppearanceEditor: Sendable {
     /// theme, and `selectTheme` moves it along. A light theme with a dark
     /// palette needs it as well, for the theme that comes after it.
     private mutating func followLightTheme() {
-        func follows() -> Bool {
+        func isDone() -> Bool {
             // Back at how both were loaded, there is no edit.
             state.followsLight || state.hasPaletteOfLight
                 && !edits.contains(Self.themePath) && !edits.contains(Self.darkThemePath)
         }
         followsLight = true
+        hasChosenDark = false
         edits.drop(Self.darkThemePath)
         refresh()
-        if !follows(), settings.provenance(of: Self.darkThemePath) == .ownEntry {
+        if !isDone(), settings.provenance(of: Self.darkThemePath) == .ownEntry {
             edits.stageRemoval(Self.darkThemePath)
             refresh()
         }
-        if !follows() {
+        if !isDone(), !state.namesDark || state.darkID != state.lightID {
             edits.stage(Self.darkThemePath, .scalar(state.lightID))
             refresh()
         }

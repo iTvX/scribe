@@ -127,9 +127,11 @@ public struct Theme: Equatable, Sendable {
     /// Whether nothing behind the window can show through what it draws, so
     /// that `translucency` makes no difference.
     public var hidesBackdrop: Bool {
-        // With mutual_exclusive the background leaves out what is under these.
-        let alone = mutualExclusive
-            ? [colors.hilitedCandidateBackground, colors.candidateBackground, colors.hilitedPreeditBackground] : []
+        // The background leaves out what is under these.
+        var alone = inlinePreedit ? [] : [colors.preeditBackground]
+        if mutualExclusive {
+            alone += [colors.hilitedCandidateBackground, colors.candidateBackground, colors.hilitedPreeditBackground]
+        }
         return ([colors.background] + alone.compactMap(\.self)).allSatisfy(\.isOpaque)
     }
 
