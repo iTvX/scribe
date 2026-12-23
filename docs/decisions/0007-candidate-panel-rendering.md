@@ -29,6 +29,7 @@
 - native 配色的系统颜色从 `SystemPalette` 取，测试里用固定值，快照不受本机强调色和高亮色影响。测试里的字体一律写明，只用系统自带的字体（Avenir、PingFang SC、Helvetica、Menlo），不用 `NSFont.userFont`。
 - 基准图在 `Tests/Fixtures/snapshots/scribe/<组>/<名字>.png`。对比时任一通道（含 alpha）相差超过 4/255 的像素算不同，不同的像素超过 0.05% 就失败，尺寸不同也失败。`SnapshotHarnessTests` 证明了整体移动 1 点、标签字号小 1 点、高亮圆角加 1 点、颜色偏 9/255 都会失败。
 - 设 `SCRIBE_RECORD_SNAPSHOTS=1` 运行测试会重写基准图，并让测试失败，提醒检查新图后去掉这个变量再跑一遍。没有基准图也算失败。
+- 没有鼠须管参考图可比的用例放在 `scribe-cases.json`：鼠须管自己也画错的（没有序号时行首的表情和罕用字），和 `SharedSupport/scribe.yaml` 自带的三个主题（浅色、深色，横排、竖排）。写法和 `cases.json` 一样，多一个 `theme` 选主题。这些基准图只有 27.2 组有，旧系统上跳过。主题的文字对比度、高亮离窗口边缘的距离由 `ShippedThemeTests` 计算，背景透明时按压在白色、黑色等内容上最差的情况算。
 - 失败时期望图、实际图和差异图写到 `$SCRIBE_SNAPSHOT_ARTIFACTS`（默认 `build/snapshot-failures`），CI 失败时把这个目录作为 artifact 上传。新加的快照还没有基准图时，CI 渲染的图也在里面。
 - 以 CI（GitHub 托管的 xcode-27 runner）为准：本机和 CI 的结果超出容差时，从 CI 上传的实际图里取基准图。
 

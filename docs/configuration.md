@@ -11,7 +11,7 @@
 - `scribe.custom.yaml`：中书格式。
 - `squirrel.custom.yaml`：鼠须管格式，从鼠须管导入的就是这个。
 
-中书自带的 `scribe.yaml`（在 `Scribe.app/Contents/SharedSupport`）只有一项 `compatibility/report_as_squirrel: false`，其余全是注释写的说明，一个键都不设，所以不会盖过任何人的鼠须管设置。不要改自带的文件，升级时会被换掉。
+中书自带的 `scribe.yaml`（在 `Scribe.app/Contents/SharedSupport`）设了 `compatibility/report_as_squirrel: false`，还带了三个可选的主题（见下面「自带的三个主题」），其余是注释写的说明。它不选主题，也不设任何外观或通用的键，所以不会盖过任何人的鼠须管设置。不要改自带的文件，升级时会被换掉。
 
 ## 优先级
 
@@ -44,6 +44,39 @@
 另外，配色方案（主题）自己设了的样式盖过 `appearance` 里的同一项，和鼠须管一样：比如主题里写了 `inline_preedit: true`，`appearance/inline_preedit: false` 就不起作用。
 
 `appearance/theme` 选主题。系统是深色模式时，用 `appearance/dark_theme` 指定的主题；没指定就用同一个主题的 `dark` 配色；主题没有 `dark` 就一直用浅色。`theme` 也可以写鼠须管的配色方案名，比如 `aqua`、`native`。
+
+## 自带的三个主题
+
+| 名字 | 主题 ID | 样子 |
+| --- | --- | --- |
+| 朱红 | `scribe_vermilion` | 暖白底，高亮是朱红底白字 |
+| 淡色 | `scribe_pale` | 暖白底，高亮是米色底深红字，最不抢眼 |
+| 系统蓝 | `scribe_blue` | 白底，高亮是蓝底白字，接近 macOS 自带输入法 |
+
+三个主题都有浅色和深色配色，跟着系统切换；背景略透明，压在什么内容上字都看得清（对比度不低于 4.5:1，前提是没有把 `alpha` 调低）。不选就不会用上，默认仍是系统配色 `native`。
+
+选主题有两种办法：
+
+- 中书设置的「外观」页，在「主题配色」的「浅色主题」里选；「深色主题」留在「跟随浅色主题」。
+- 在 `scribe.custom.yaml` 里写，再重新部署：
+
+```yaml
+patch:
+  appearance/theme: scribe_vermilion
+```
+
+想浅色、深色用不同的主题，再加一行 `appearance/dark_theme: scribe_blue`，深色时用系统蓝的深色配色。
+
+主题只管颜色、字体、圆角和间距。横排还是竖排（`layout`）、文字方向（`orientation`）、输入码显示在哪里（`inline_preedit`）、翻页箭头（`show_paging`）和候选字号（`font/size`）都不设，照用你原来的设置，也可以接着用 `appearance/…` 改：
+
+```yaml
+patch:
+  appearance/theme: scribe_vermilion
+  appearance/layout: linear
+  appearance/font/size: 18
+```
+
+想改主题自己设了的部分，可以在中书设置里点「自定义外观」，会照当前主题做一份副本，原主题不变；也可以在 `scribe.custom.yaml` 里只改其中一项，比如 `themes/scribe_vermilion/light/highlight_background: "#8C1D18"`。自己的主题写成 `themes/<ID>`，和自带的并存；如果把 `themes` 整个换掉，自带的三个就不在列表里了。
 
 ## 设置一览
 
