@@ -29,7 +29,7 @@ public enum ScribeKeyMap {
 
     /// A key under `appearance` (and, for scheme-level keys, under a theme's
     /// `style`) with its key under Squirrel's `style` (or a preset).
-    struct StyleKey {
+    struct StyleKey: Sendable {
         var scribe: String
         var squirrel: String
         var kind: ValueKind
@@ -158,10 +158,10 @@ public enum ScribeKeyMap {
     /// The Squirrel path a Scribe path feeds, or nil when it has none. A light
     /// palette's `style` key feeds the light preset like the theme's `style`.
     public static func squirrelPath(forScribe path: String) -> String? {
-        if let (entry, bindings) = match(path, \.scribePath) {
-            return PathPattern(entry.squirrelPath).fill(bindings)
+        if let (pattern, bindings) = match(path, \.scribe) {
+            return pattern.squirrel.fill(bindings)
         }
-        if let bindings = PathPattern("themes/{id}/light/style/{key}").match(path) {
+        if let bindings = lightPaletteStyle.match(path) {
             return squirrelPath(forScribe: "themes/\(bindings["id"]!)/style/\(bindings["key"]!)")
         }
         return nil
@@ -170,8 +170,8 @@ public enum ScribeKeyMap {
     /// The Scribe path a Squirrel path is read from first, or nil when it has
     /// none. A dark preset's name, author and colour space are its theme's.
     public static func scribePath(forSquirrel path: String) -> String? {
-        if let (entry, bindings) = match(path, \.squirrelPath) {
-            return PathPattern(entry.scribePath).fill(bindings)
+        if let (pattern, bindings) = match(path, \.squirrel) {
+            return pattern.scribe.fill(bindings)
         }
         for key in themeMetadataKeys {
             if let bindings = PathPattern("preset_color_schemes/{id}:dark/\(key.squirrel)").match(path) {
@@ -183,13 +183,26 @@ public enum ScribeKeyMap {
 
     /// The entry whose Scribe path matches `path`.
     public static func entry(forScribe path: String) -> Entry? {
-        match(path, \.scribePath)?.0
+        match(path, \.scribe)?.0.entry
     }
 
-    private static func match(_ path: String, _ side: KeyPath<Entry, String>) -> (Entry, [String: String])? {
-        for entry in entries {
-            if let bindings = PathPattern(entry[keyPath: side]).match(path) {
-                return (entry, bindings)
+    /// An entry with both paths parsed, once: the settings app looks paths up
+    /// for every row it draws.
+    private struct EntryPattern: Sendable {
+        var entry: Entry
+        var scribe: PathPattern
+        var squirrel: PathPattern
+    }
+
+    private static let patterns = entries.map {
+        EntryPattern(entry: $0, scribe: PathPattern($0.scribePath), squirrel: PathPattern($0.squirrelPath))
+    }
+    private static let lightPaletteStyle = PathPattern("themes/{id}/light/style/{key}")
+
+    private static func match(_ path: String, _ side: KeyPath<EntryPattern, PathPattern>) -> (EntryPattern, [String: String])? {
+        for pattern in patterns {
+            if let bindings = pattern[keyPath: side].match(path) {
+                return (pattern, bindings)
             }
         }
         return nil
@@ -199,8 +212,8 @@ public enum ScribeKeyMap {
 /// A path whose segments may be placeholders such as "{id}" or "{id}:dark".
 /// A placeholder matches a non-empty key; "{id}" matches no ":". The last
 /// placeholder "{key}" matches the rest of the path.
-struct PathPattern {
-    private enum Segment {
+struct PathPattern: Sendable {
+    private enum Segment: Sendable {
         case literal(Substring)
         case placeholder(name: Substring, suffix: Substring)
     }

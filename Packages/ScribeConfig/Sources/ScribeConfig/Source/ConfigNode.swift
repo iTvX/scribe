@@ -44,24 +44,27 @@ extension ConfigNode: ConfigSource {
     /// The node at `path`, or nil where librime finds no item. A `.null` value
     /// is returned as nil too, since librime stores it as a null pointer.
     func node(at path: String) -> ConfigNode? {
-        let bytes = Array(path.utf8)
-        if bytes.isEmpty || bytes == [UInt8(ascii: "/")] {
-            return nonNull(self)
-        }
-        let trimmed = bytes.drop { $0 == UInt8(ascii: "/") }
-        var current: ConfigNode? = nonNull(self)
-        for segment in trimmed.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false) {
-            let key = Array(segment)
+        guard var current = nonNull(self) else { return nil }
+        if path.isEmpty || path == "/" { return current }
+        // Walks the path in place: a theme is a hundred of these lookups.
+        let slash = UInt8(ascii: "/")
+        var rest = path.utf8.drop { $0 == slash }
+        while true {
+            let end = rest.firstIndex(of: slash) ?? rest.endIndex
+            let key = rest[..<end]
+            var child: ConfigNode?
             if Self.isListItemReference(key) {
                 guard case .list(let list) = current else { return nil }
-                let index = Self.resolveListIndex(key, count: list.count)
-                current = index < list.count ? nonNull(list[index]) : nil
+                let index = Self.resolveListIndex(Array(key), count: list.count)
+                child = index < list.count ? nonNull(list[index]) : nil
             } else {
                 guard case .map(let map) = current else { return nil }
-                current = Self.value(in: map, forKey: String(decoding: key, as: UTF8.self))
+                child = Self.value(in: map, forKey: String(Substring(key)))
             }
+            guard let child, end < rest.endIndex else { return child }
+            current = child
+            rest = rest[rest.index(after: end)...]
         }
-        return current
     }
 
     private func nonNull(_ node: ConfigNode) -> ConfigNode? {
@@ -80,9 +83,8 @@ extension ConfigNode: ConfigSource {
     }
 
     /// `ConfigData::IsListItemReference`: "@" followed by a letter or digit.
-    private static func isListItemReference(_ key: [UInt8]) -> Bool {
-        guard key.count > 1, key[0] == UInt8(ascii: "@") else { return false }
-        let next = key[1]
+    private static func isListItemReference(_ key: Substring.UTF8View) -> Bool {
+        guard key.first == UInt8(ascii: "@"), let next = key.dropFirst().first else { return false }
         return (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(next)
             || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(next)
             || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(next)
