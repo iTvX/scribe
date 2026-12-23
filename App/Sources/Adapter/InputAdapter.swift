@@ -140,25 +140,29 @@ final class InputAdapter {
     /// The input method became active for the client. It gets no modifier
     /// event for keys already locked or held, so the modifiers come from the
     /// hardware: what this adapter last saw may be long gone, as when the
-    /// keys were let go in another window, and an event that looks unchanged
-    /// against it would be swallowed. The Rime session starts now, if it has
-    /// not yet, so the first key does not wait for it.
+    /// keys were let go in another window. Rime is told about that too, since
+    /// its session goes on from where the window was left. The session starts
+    /// now, if it has not yet, so the first key does not wait for it.
     ///
     /// Returns the keyboard layout the client should type with while Scribe
     /// is active, from `keyboard_layout`, or nil to keep the last one.
     @discardableResult
     func activate(capsLockOn: Bool, heldModifiers: MacModifierFlags = [], client: TextClient? = nil) -> String? {
+        let isReturning = session.isStarted
         session.start()
         onActivate?()
         if let client {
             self.client = client
             session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         }
-        onStateChange?()
+        if isReturning {
+            session.forgetHeldModifiers()
+        }
         modifiers = heldModifiers.subtracting(.capsLock)
         if capsLockOn {
             modifiers.insert(.capsLock)
         }
+        onStateChange?()
         guard case .named(let layout) = configuration.keyboardLayout else { return nil }
         return layout
     }

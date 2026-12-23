@@ -418,6 +418,28 @@ public final class InputSession {
         }
     }
 
+    /// Whether there is a Rime session, without starting one.
+    public var isStarted: Bool {
+        guard !engine.isInMaintenance, let session else { return false }
+        return engine.sessionExists(session)
+    }
+
+    /// Makes Rime forget the modifier keys it saw go down, for when their
+    /// releases went to another window: with one still down, librime would
+    /// take the next tap of Shift for part of a combination and not switch
+    /// modes. The release of a key that nothing uses does that, and leaves
+    /// the input, the mode and the client alone.
+    public func forgetHeldModifiers() {
+        guard isStarted, let session else { return }
+        // The keys of a chord in progress have done so already, and any other
+        // key would break the chord off.
+        guard chordKeys.isEmpty else { return }
+        _ = engine.processKey(Self.voidSymbol, modifiers: KeyModifiers.release.rawValue, in: session)
+    }
+
+    /// The X11 keysym for no key at all.
+    private static let voidSymbol: Int32 = 0xffffff
+
     /// Ends the Rime session. A later key starts a new one.
     public func close() {
         clearChord()

@@ -163,6 +163,16 @@ final class CallLog: TextClient, CandidatePresenting {
         #expect(engine.processedKeys == [KeyEvent(Keysym.capsLock, modifiers: .capsLock)])
     }
 
+    /// What the session is told on returning to a window: nothing is held.
+    /// In a new session there is nothing to undo.
+    @Test func returningTellsRimeWhatChangedElsewhere() {
+        adapter.activate(capsLockOn: true, heldModifiers: .command)
+        #expect(engine.processedKeys.isEmpty)
+        adapter.activate(capsLockOn: true)
+        #expect(engine.processedKeys == [KeyEvent(0xffffff, modifiers: .release)])
+        #expect(log.calls.isEmpty)
+    }
+
     /// Keys let go in another window never reach this adapter. What it saw
     /// last must not swallow the next press: activation reads the modifiers
     /// held now.

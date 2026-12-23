@@ -339,6 +339,97 @@ extension RecoveryTests {
         #expect(fixture.panel.appearance.light.layout == .linear)
         #expect(fixture.engine.input(in: b.id) == "n")
     }
+
+    // Modifier keys, with librime's own ascii_composer deciding the mode.
+
+    /// The keys that switch windows and open Spotlight or a launcher go down
+    /// here and up in the other window. librime still takes them for held,
+    /// and would let the first tap of Shift back here pass.
+    @Test(arguments: [
+        (0x37, .command), (0x36, .command), (0x3a, .option), (0x3b, .control), (0x38, .shift),
+    ] as [(UInt16, MacModifierFlags)], ["scribe_test", "scribe_chord"])
+    func theFirstShiftTapBackInAWindowSwitchesModes(key: (code: UInt16, flag: MacModifierFlags), schema: String) throws {
+        let fixture = try SessionFixture(variants: ["scribe_chord": chordSchema])
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: schema)
+        fixture.activate(a)
+        fixture.changeModifiers(key.code, key.flag, in: a)
+        a.adapter.deactivate(client: a.text)
+        if key.flag == .shift {
+            // Past the half second in which librime takes a release for a tap.
+            Thread.sleep(forTimeInterval: 0.55)
+        }
+
+        fixture.activate(a)
+        #expect(a.adapter.isASCIIMode == false)
+        fixture.tapShift(in: a)
+        #expect(a.adapter.isASCIIMode == true)
+        #expect(fixture.status.title == "A")
+        fixture.tapShift(in: a)
+        #expect(a.adapter.isASCIIMode == false)
+        #expect(a.text.commits.isEmpty)
+    }
+
+    /// Command+Tab back, with Command still down on arrival and let go here.
+    @Test func aModifierHeldOnArrivalDoesNotSpoilTheFirstShiftTap() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.changeModifiers(0x37, .command, in: a)
+        a.adapter.deactivate(client: a.text)
+        fixture.activate(a, held: .command)
+        fixture.changeModifiers(0x37, [], in: a)
+        fixture.tapShift(in: a)
+        #expect(a.adapter.isASCIIMode == true)
+    }
+
+    /// InputMethodKit may activate a client again while it is composing.
+    @Test(arguments: ["scribe_test", "scribe_chord"])
+    func activatingAgainChangesNeitherTheInputNorTheMode(schema: String) throws {
+        let fixture = try SessionFixture(variants: ["scribe_chord": chordSchema])
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: schema)
+        fixture.activate(a)
+        // Straight to librime, so that the client has yet to hear of it.
+        let keys: [Int32] = schema == "scribe_chord" ? [0x73, 0x64] : [0x6e, 0x69]
+        for modifiers in [0, KeyModifiers.release.rawValue] {
+            for key in keys {
+                _ = fixture.engine.processKey(key, modifiers: modifiers, in: a.id)
+            }
+        }
+        #expect(fixture.engine.input(in: a.id) == "ni")
+        fixture.activate(a)
+        #expect(fixture.engine.input(in: a.id) == "ni")
+        #expect(a.adapter.isASCIIMode == false)
+        #expect(a.text.commits.isEmpty)
+        #expect(a.text.marked == .empty)
+        // The same with a commit the client has not been given yet.
+        #expect(fixture.engine.processKey(0x20, modifiers: 0, in: a.id))
+        fixture.activate(a)
+        #expect(a.text.commits.isEmpty)
+        #expect(fixture.engine.consumeCommit(in: a.id) == "你")
+        // And in ASCII mode.
+        a.adapter.setASCIIMode(true)
+        fixture.activate(a)
+        #expect(a.adapter.isASCIIMode == true)
+        #expect(a.text.commits.isEmpty)
+    }
+
+    /// Only the release of the chord's own keys may end it.
+    @Test func activatingAgainDoesNotBreakAChordOff() async throws {
+        let fixture = try SessionFixture(variants: ["scribe_chord": chordSchema])
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_chord")
+        fixture.activate(a)
+        fixture.type("sd", into: a)
+        #expect(fixture.engine.input(in: a.id) == "")
+        fixture.activate(a)
+        for _ in 0..<100 where fixture.engine.input(in: a.id) != "ni" {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(fixture.engine.input(in: a.id) == "ni")
+    }
 }
 
 @MainActor private final class SessionFixture {
@@ -361,7 +452,9 @@ extension RecoveryTests {
         let id: RimeSessionID
     }
 
-    init() throws {
+    /// `variants` are further copies of scribe_test, by schema ID, each with
+    /// its text changed.
+    init(variants: [String: (String) -> String] = [:]) throws {
         let fm = FileManager.default
         let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "Tests/Fixtures/rime")
@@ -393,6 +486,10 @@ extension RecoveryTests {
 
         """
         try dark.write(to: shared.appending(path: "scribe_dark.schema.yaml"), atomically: true, encoding: .utf8)
+        for (id, change) in variants {
+            try change(schema.replacingOccurrences(of: "schema_id: scribe_test", with: "schema_id: \(id)"))
+                .write(to: shared.appending(path: "\(id).schema.yaml"), atomically: true, encoding: .utf8)
+        }
         try """
         config_version: "1"
         schema_list:
@@ -400,7 +497,8 @@ extension RecoveryTests {
           - schema: scribe_inline
           - schema: scribe_dark
 
-        """.write(to: shared.appending(path: "default.yaml"), atomically: true, encoding: .utf8)
+        """.appending(variants.keys.sorted().map { "  - schema: \($0)\n" }.joined())
+            .write(to: shared.appending(path: "default.yaml"), atomically: true, encoding: .utf8)
         engine.notificationHandler = nil
         let configuration = RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user,
                                               minimumLogLevel: 2, appName: "rime.scribe-state-tests")
@@ -423,8 +521,19 @@ extension RecoveryTests {
         return client
     }
 
-    func activate(_ client: Client) {
-        client.adapter.activate(capsLockOn: false, client: client.text)
+    func activate(_ client: Client, capsLockOn: Bool = false, held: MacModifierFlags = []) {
+        client.adapter.activate(capsLockOn: capsLockOn, heldModifiers: held, client: client.text)
+    }
+
+    /// A modifier key goes down or up, leaving `flags` held.
+    func changeModifiers(_ keyCode: UInt16, _ flags: MacModifierFlags, in client: Client) {
+        #expect(!client.adapter.handle(KeyInput(kind: .flagsChanged, keyCode: keyCode, characters: nil,
+                                                charactersIgnoringModifiers: nil, flags: flags), client: client.text))
+    }
+
+    func tapShift(in client: Client) {
+        changeModifiers(0x38, .shift, in: client)
+        changeModifiers(0x38, [], in: client)
     }
 
     func type(_ text: String, into client: Client) {
@@ -441,6 +550,19 @@ extension RecoveryTests {
         engine.stop()
         try? FileManager.default.removeItem(at: directory)
     }
+}
+
+/// A chord schema: s and d together spell ni, j and k together hao.
+private func chordSchema(_ schema: String) -> String {
+    schema.replacingOccurrences(of: "    - speller\n", with: "    - chord_composer\n    - speller\n") + """
+
+    chord_composer:
+      alphabet: "sdfjkl"
+      algebra:
+        - xform/^sd$/ni/
+        - xform/^jk$/hao/
+
+    """
 }
 
 @MainActor private final class RecordingPanel: FrontendPanel {
