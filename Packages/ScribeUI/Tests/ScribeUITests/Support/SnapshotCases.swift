@@ -60,14 +60,30 @@ struct SnapshotCases: Decodable {
     var contents: [String: Content]
     var suites: [String: [Case]]
 
-    static let shared: SnapshotCases = {
-        let url = Snapshot.repositoryRoot.appending(path: "Tests/Fixtures/snapshots/cases.json")
+    static let shared: SnapshotCases = decode("cases.json")
+
+    /// The cases in `scribe-cases.json`: what Squirrel has no counterpart
+    /// for, or gets wrong. They use `shared`'s style, schemes and contents.
+    static let scribeOnly: SnapshotCases = {
+        struct Own: Decodable {
+            var contents: [String: Content]
+            var suites: [String: [Case]]
+        }
+        let own: Own = decode("scribe-cases.json")
+        var cases = shared
+        cases.contents.merge(own.contents) { $1 }
+        cases.suites = own.suites
+        return cases
+    }()
+
+    private static func decode<T: Decodable>(_ name: String) -> T {
+        let url = Snapshot.repositoryRoot.appending(path: "Tests/Fixtures/snapshots/\(name)")
         do {
-            return try JSONDecoder().decode(SnapshotCases.self, from: Data(contentsOf: url))
+            return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
         } catch {
             fatalError("Cannot read \(url.path): \(error)")
         }
-    }()
+    }
 
     /// The theme squirrel.yaml would give: the shared style with `style`
     /// on top, and `scheme` with `colors` on top as the colour scheme.

@@ -1,0 +1,35 @@
+{
+  "comment": "Candidate window snapshot cases with nothing of Squirrel's to compare with: bugs the pinned Squirrel still has. Written as cases.json, whose \"style\", \"schemes\" and \"contents\" they share; Tools/squirrel-oracle does not read them.",
+  "contents": {
+    "emoji": {
+      "candidates": [
+        { "text": "😄" },
+        { "text": "🇨🇳" },
+        { "text": "👨‍👩‍👧" },
+        { "text": "1️⃣" },
+        { "text": "𠮷" },
+        { "text": "开心" }
+      ],
+      "highlighted": 0
+    }
+  },
+  "suites": {
+    "emoji": [
+      {
+        "name": "without-label-stacked",
+        "style": {
+          "candidate_format": "[candidate] [comment]"
+        },
+        "content": "emoji"
+      },
+      {
+        "name": "without-label-linear",
+        "style": {
+          "candidate_format": "[candidate] [comment]",
+          "candidate_list_layout": "linear"
+        },
+        "content": "emoji"
+      }
+    ]
+  }
+}
