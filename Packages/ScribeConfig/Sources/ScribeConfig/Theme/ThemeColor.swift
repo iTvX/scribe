@@ -89,4 +89,13 @@ public indirect enum ThemeColor: Equatable, Sendable {
     case system(SystemColor)
     /// Squirrel's label colour: (2 × foreground + background) / 3 per component, alpha included, in deviceRGB.
     case blend(foreground: ThemeColor, background: ThemeColor)
+
+    /// The system's label colours are partly transparent.
+    var isOpaque: Bool {
+        switch self {
+        case .rgba(let color): color.alpha == 255
+        case .system(let color): color != .label && color != .secondaryLabel
+        case .blend(let foreground, let background): foreground.isOpaque && background.isOpaque
+        }
+    }
 }

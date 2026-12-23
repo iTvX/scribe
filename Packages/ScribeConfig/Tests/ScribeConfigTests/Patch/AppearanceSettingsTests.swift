@@ -157,6 +157,12 @@ struct AppearanceSettingsTests {
             ScribeConversion.Unconverted(squirrelPath: "status_icon/show", scribePath: "status_icon", reason: .absentFromSquirrelConfig),
         ])
 
+        // The user's own presets are not among Scribe's, wherever they are written.
+        let own = try AppearanceSettings.load(userDirectory: rimeIce.user, sharedDirectory: rimeIce.shared, schemaID: nil)
+        #expect(own.shippedThemeIDs.isSuperset(of: ["native", "luna", "scribe_blue", "scribe_pale", "scribe_vermilion"]))
+        #expect(own.themes.map(\.id).contains("purity_of_form_custom"))
+        #expect(!own.shippedThemeIDs.contains("purity_of_form_custom"))
+
         // Nothing customised: nothing to convert.
         let plain = try directories("plain", shared: sharedFiles, user: [])
         #expect(try AppearanceSettings.load(userDirectory: plain.user, sharedDirectory: plain.shared, schemaID: nil).conversion?.isEmpty == true)

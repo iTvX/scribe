@@ -124,6 +124,15 @@ public struct Theme: Equatable, Sendable {
         )
     }
 
+    /// Whether nothing behind the window can show through what it draws, so
+    /// that `translucency` makes no difference.
+    public var hidesBackdrop: Bool {
+        // With mutual_exclusive the background leaves out what is under these.
+        let alone = mutualExclusive
+            ? [colors.hilitedCandidateBackground, colors.candidateBackground, colors.hilitedPreeditBackground] : []
+        return ([colors.background] + alone.compactMap(\.self)).allSatisfy(\.isOpaque)
+    }
+
     /// The font keys as read so far; fonts are combined once both levels are read.
     private struct FontKeys {
         var face, labelFace, commentFace, preeditFace: String?

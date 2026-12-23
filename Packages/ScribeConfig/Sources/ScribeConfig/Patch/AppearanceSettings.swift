@@ -30,6 +30,9 @@ public struct AppearanceSettings: Equatable, Sendable {
     /// Why scribe.custom.yaml cannot be edited, such as `.notUTF8`.
     public var editProblem: PatchSaveError?
     public var themes: [ThemeInfo]
+    /// The themes in Scribe's own scribe.yaml and squirrel.yaml; any other is
+    /// the user's.
+    public var shippedThemeIDs: Set<String>
     public var diagnostics: [ConfigDiagnostic]
     /// The Squirrel-format settings that could move to scribe.custom.yaml;
     /// nil when Scribe's own squirrel.yaml is missing or unreadable.
@@ -39,8 +42,9 @@ public struct AppearanceSettings: Equatable, Sendable {
     /// it defaults to `scribe`.
     public init(squirrel: ConfigNode, scribe: ConfigNode, schemaStyle: ConfigNode? = nil, customText: String? = nil,
                 customKeys: [String] = [], customEntries: [String: ConfigNode] = [:], editProblem: PatchSaveError? = nil,
-                written: ConfigNode? = nil, conversion: ScribeConversion? = nil) {
+                written: ConfigNode? = nil, conversion: ScribeConversion? = nil, shippedThemeIDs: Set<String> = []) {
         self.conversion = conversion
+        self.shippedThemeIDs = shippedThemeIDs
         self.squirrel = squirrel
         self.scribe = scribe
         self.schemaStyle = schemaStyle
@@ -63,18 +67,24 @@ public struct AppearanceSettings: Equatable, Sendable {
             guard let squirrel = engine.withConfig(.deployed("squirrel"), { ConfigNode(snapshotOf: $0) }),
                   let scribe = engine.withConfig(.deployed("scribe"), { ConfigNode(snapshotOf: $0) })
             else { throw .deployFailed("librime 打不开部署后的 squirrel.yaml 或 scribe.yaml") }
+            func shipped(_ name: String) -> String? {
+                FileManager.default.contents(atPath: sharedDirectory.appending(path: name).path(percentEncoded: false))
+                    .flatMap(CustomPatchWriter.utf8Text)
+            }
             // Converted against Scribe's own squirrel.yaml, keeping what the
             // deployed scribe.yaml already sets.
-            let baseline = FileManager.default.contents(atPath: sharedDirectory.appending(path: "squirrel.yaml").path(percentEncoded: false))
-                .flatMap(CustomPatchWriter.utf8Text)
+            let baseline = shipped("squirrel.yaml")
             let conversion = baseline.flatMap { ScribeConversion.load(from: engine, baselineYAML: $0) }
+            let ownThemes = [(baseline, "preset_color_schemes"), (shipped("scribe.yaml"), "themes")].flatMap { yaml, key in
+                yaml.flatMap { engine.withConfig(.yaml($0)) { $0.mapKeys(at: key) } ?? nil } ?? []
+            }
             var style: ConfigNode?
             if let schemaID, !schemaID.isEmpty, !schemaID.hasPrefix(".") {
                 style = engine.withConfig(.schema(schemaID)) { schema in
                     schema.mapKeys(at: "style") == nil ? nil : ConfigNode(snapshotOf: schema, at: "style")
                 } ?? nil
             }
-            return (squirrel, scribe, style, conversion)
+            return (squirrel, scribe, style, conversion, Set(ownThemes))
         }
         // librime drops null values when it applies a patch, so an unquoted
         // "#RRGGBB" (a YAML comment) leaves no trace in the deployed config.
@@ -87,7 +97,7 @@ public struct AppearanceSettings: Equatable, Sendable {
                                   customKeys: custom.keys,
                                   customEntries: Dictionary(entries.map { ($0.key, $0.value) }, uniquingKeysWith: { _, last in last }),
                                   editProblem: custom.problem ?? CustomFile.syntaxError(userDirectory: userDirectory, configID: "squirrel", engine: engine),
-                                  written: written, conversion: deployed.3)
+                                  written: written, conversion: deployed.3, shippedThemeIDs: deployed.4)
     }
 
     /// The patch entries of a custom file with map paths, "/+" and "/="

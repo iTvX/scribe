@@ -163,4 +163,17 @@ struct ThemeStyleTests {
         #expect(theme.layout == .stacked)
         #expect(theme.colors == .native)
     }
+
+    @Test func knowsWhetherTheBackdropCanShow() {
+        func hides(_ scheme: [String: ConfigNode]) -> Bool {
+            makeTheme(style: [:], scheme: ["back_color": "0xFFFFFF"].merging(scheme) { $1 }).hidesBackdrop
+        }
+        #expect(Theme().hidesBackdrop)
+        #expect(hides([:]))
+        #expect(!hides(["back_color": "0x80FFFFFF"]))
+        // Only with mutual_exclusive is there no background under these.
+        #expect(hides(["hilited_candidate_back_color": "0x80FFFFFF"]))
+        #expect(!hides(["hilited_candidate_back_color": "0x80FFFFFF", "mutual_exclusive": "true"]))
+        #expect(hides(["hilited_candidate_back_color": "0xFFFFFF", "mutual_exclusive": "true"]))
+    }
 }

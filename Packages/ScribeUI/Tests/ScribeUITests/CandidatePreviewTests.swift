@@ -25,4 +25,19 @@ import Testing
         #expect(CandidatePreview.render(.init(entries: []), theme: Theme(), isDark: false) == nil)
         #expect(CandidatePreview.render(Fixtures.pinyinPage, theme: Theme(), isDark: false, scale: 0) == nil)
     }
+
+    @Test func drawsAStatusMessage() throws {
+        let long = try #require(CandidatePreview.render(status: "中文", theme: Fixtures.wechatLight, isDark: false))
+        let short = try #require(CandidatePreview.render(status: "中", theme: Fixtures.wechatLight, isDark: false))
+        #expect(long.size.width > short.size.width)
+        #expect(long.size.height == short.size.height)
+        #expect(CandidatePreview.render(status: "", theme: Theme(), isDark: false) == nil)
+    }
+
+    @Test func saysWhichFontNamesTheWindowFinds() {
+        func finds(_ name: String) -> [Bool] { FontFace.list(squirrel: name).map(CandidatePreview.findsFont) }
+        #expect(finds("PingFang SC, PingFangSC-Regular,Helvetica-Bold") == [true, true, true])
+        // The name in the font menu of a Chinese system is not one of them.
+        #expect(finds("苹方,没有这个字体,No Such Font-Bold") == [false, false, false])
+    }
 }
