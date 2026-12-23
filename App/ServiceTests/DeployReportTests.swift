@@ -50,6 +50,27 @@ extension RecoveryTests {
         #expect(fixture.panel.messages.count == 1)
     }
 
+    /// Those of the schema used last and of dependencies count too, listed or
+    /// not: a broken default.custom.yaml can be why they are not.
+    @Test func schemasInUseWithoutBeingListedCount() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        try fixture.write("patch:\n  schema_list: [{schema: scribe_test}]\n", to: "default.custom.yaml")
+        try fixture.write("patch:\n  schema/dependencies: [scribe_dark]\n", to: "scribe_test.custom.yaml")
+        try fixture.write("var: {previously_selected_schema: scribe_inline}\n", to: "user.yaml")
+        for schema in ["scribe_dark", "scribe_inline", "unused"] {
+            try fixture.write(Self.broken, to: "\(schema).custom.yaml")
+        }
+
+        fixture.service.request(.reload)
+        await fixture.settle()
+
+        #expect(fixture.told.last == .ignoredFiles(["scribe_inline", "scribe_dark"].map {
+            .init(file: BrokenConfigFile(name: "\($0).custom.yaml"), isInTrash: false)
+        }))
+    }
+
     /// librime takes a broken default.yaml for an outdated copy of its own
     /// and moves it away.
     @Test(arguments: ["default", "squirrel", "scribe"])
