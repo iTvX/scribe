@@ -87,8 +87,10 @@ compatibility:
 # or set `appearance/theme` in scribe.custom.yaml.
 #
 # They leave out layout, orientation, inline_preedit, show_paging and the
-# candidates' font size, so those stay as the user has them. All text keeps a
-# contrast of at least 4.5:1 with whatever is behind the translucent window.
+# candidates' font size, so those stay as set under appearance or in
+# Squirrel's style (what another theme sets for itself does not carry over).
+# All text keeps a contrast of at least 4.5:1 with whatever is behind the
+# translucent window.
 themes:
   scribe_vermilion:
     name: 朱红

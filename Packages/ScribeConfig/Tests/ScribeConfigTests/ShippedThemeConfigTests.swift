@@ -87,6 +87,26 @@ struct ShippedThemeConfigTests {
         }
     }
 
+    /// A colour scheme's own arrangement, as in Max's sample, goes when a
+    /// shipped theme takes its place. Setting it again needs no personal copy.
+    @Test(arguments: ids)
+    func anotherThemesChoicesAreSetAgain(_ id: String) throws {
+        let settings = AppearanceSettings(squirrel: maxSample, scribe: scribe)
+        #expect(settings.appearance().light.layout == .linear)
+        var pending: [String: ConfigNode?] = ["appearance/theme": .scalar(id)]
+        #expect(settings.appearance(with: pending).light.layout == .stacked)
+        for (path, value) in ["appearance/layout": "linear", "appearance/font/size": "20"] {
+            #expect(settings.editableStylePaths(for: path, with: pending) == [path])
+            #expect(settings.themesSetting(path, with: pending).isEmpty)
+            pending[path] = .scalar(value)
+        }
+        let edited = settings.appearance(with: pending)
+        for theme in [edited.light, try #require(edited.dark)] {
+            #expect(theme.layout == .linear)
+            #expect(theme.candidateFont.pointSize == 20)
+        }
+    }
+
     /// What people write under `themes` in scribe.custom.yaml still works
     /// beside the shipped themes, through librime's own patching.
     @Test(arguments: [

@@ -67,7 +67,7 @@ patch:
 
 想浅色、深色用不同的主题，再加一行 `appearance/dark_theme: scribe_blue`，深色时用系统蓝的深色配色。
 
-主题只管颜色、字体、圆角和间距。横排还是竖排（`layout`）、文字方向（`orientation`）、输入码显示在哪里（`inline_preedit`）、翻页箭头（`show_paging`）和候选字号（`font/size`）都不设，照用你原来的设置，也可以接着用 `appearance/…` 改：
+主题只管颜色、字体、圆角、间距和一个候选怎么排（`candidate_format`，带序号）。横排还是竖排（`layout`）、文字方向（`orientation`）、输入码显示在哪里（`inline_preedit`）、翻页箭头（`show_paging`）和候选字号（`font/size`）都不设，照用你在 `appearance` 或鼠须管的 `style` 里的设置，也可以在「外观」页里直接改，或者接着用 `appearance/…` 改。原来的横排、字号如果写在旧的主题或配色方案里，就只跟着那个主题，换过来后要再设一次：
 
 ```yaml
 patch:
