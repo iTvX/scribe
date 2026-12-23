@@ -508,6 +508,28 @@ struct AppearanceEditorTests {
         #expect(editor.themes.allSatisfy { !$0.isCopy })
     }
 
+    /// In 0.2.8: a size that did nothing, 自定义外观, then another size that worked.
+    @Test func whatACopyOfAnOlderVersionShowedIsNotReplacedByAnEarlierEdit() {
+        var edits = AppearanceEdits()
+        edits.stage(Self.fontSize, "30")
+        for (name, original) in [("light", "浅色／Light"), ("dark", "深色／Dark")] {
+            let id = "scribe_personal_\(name)"
+            edits.stage("themes/\(id)", ["name": .scalar("我的配色 · \(original)"), "settings_customized": "true", "style": ["font": ["size": "18"], "corner_radius": "2"]])
+            edits.stage(name == "light" ? "appearance/theme" : "appearance/dark_theme", .scalar(id))
+            edits.stage("themes/\(id)/style/font/size", "26")
+        }
+        edits.stage("appearance/corner_radius", "5")
+        var editor = AppearanceEditor(settings: Self.editor().settings, edits: edits)
+        #expect(editor.appearance.light.candidateFont.pointSize == 26)
+        editor.adoptOlderEdits()
+        #expect(editor.row(Self.fontSize).value == "26")
+        #expect(editor.row(Self.fontSize).darkValue == nil)
+        #expect(!editor.edits.contains(Self.fontSize))
+        // One without a later edit in the copies is applied, as elsewhere.
+        #expect(editor.row("appearance/corner_radius").value == "5")
+        #expect(Self.saved(editor).appearance == editor.appearance)
+    }
+
     /// A schema may choose only the light theme. Dark mode then has the page's
     /// dark theme, which is not the light one shown.
     @Test func darkModeDoesNotFollowALightThemeOfTheSchema() {

@@ -547,12 +547,15 @@ public struct AppearanceEditor: Sendable {
 
     /// Makes edits of a window before 0.2.9 what this one would have made of
     /// them. Those wrote single values into copies, and edits of a key that
-    /// the theme sets had no effect: they get their copy now.
+    /// the theme sets had no effect: they get their copy now, unless the
+    /// copy that is selected was given another value, which is what showed.
     public mutating func adoptOlderEdits() {
+        var written: [String: ConfigNode] = [:]
         for path in edits.pending.keys.sorted() where path.hasPrefix("themes/") {
             let parts = path.split(separator: "/", maxSplits: 2).map(String.init)
             guard parts.count == 3 else { continue }
             let node = copy(parts[1])
+            written[path] = edits.pending[path] ?? nil
             edits.drop(path)
             stageCopy(parts[1], node)
         }
@@ -562,6 +565,11 @@ public struct AppearanceEditor: Sendable {
             guard !targets.contains(.general), Self.lock(in: targets) == nil,
                   let (key, _) = ScribeKeyMap.appearanceKeys[path], let value = edits.pending[path] ?? nil,
                   !state.looks.allSatisfy({ $0.theme.shows(value, for: key) }) else { continue }
+            if state.looks.contains(where: { written["themes/\($0.id)/style/\(key.scribe)"].map { $0 != value } == true }) {
+                edits.drop(path)
+                refresh()
+                continue
+            }
             let before = edits
             newCopies = nil
             setStyle(path, to: value)
