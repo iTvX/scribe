@@ -274,15 +274,12 @@ final class RimeService {
             }
         }
 
-        let center = DistributedNotificationCenter.default()
-        center.addObserver(forName: CarbonInputSources.selectionChanged, object: nil, queue: .main) { _ in
-            // Once the switch has settled, as Squirrel does.
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    RimeService.shared.inputSourceChanged()
-                }
-            }
+        inputSourceObserver = DistributedObserver(CarbonInputSources.selectionChanged) {
+            RimeService.shared.inputSourceChanged()
         }
+        // Scribe and Scribe Settings post these for immediate delivery, so
+        // they arrive while AppKit holds others back.
+        let center = DistributedNotificationCenter.default()
         center.addObserver(forName: Self.reloadNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 RimeService.shared.request(.reload)
@@ -310,6 +307,8 @@ final class RimeService {
             }
         }
     }
+
+    private var inputSourceObserver: DistributedObserver?
 
     /// The adapter of the client that was activated last.
     private weak var activeAdapter: InputAdapter?

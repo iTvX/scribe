@@ -153,6 +153,7 @@ targets:
       - path: App/Sources/IMKTextClient.swift
       - path: App/Sources/Command.swift
       - path: App/Sources/DeployMessage.swift
+      - path: App/Sources/DistributedObserver.swift
       - path: App/Sources/DistributionIdentity.swift
       - path: App/Sources/FrontendConfig.swift
       - path: App/Sources/InputSourceInstaller.swift
@@ -188,6 +189,7 @@ targets:
       - path: App/Sources/RimeService.swift
       - path: App/Sources/CarbonInputSources.swift
       - path: App/Sources/InputSourceInstaller.swift
+      - path: App/Sources/DistributedObserver.swift
       - path: App/Sources/DistributionIdentity.swift
       - path: App/Sources/FrontendConfig.swift
       - path: App/Sources/LaunchGuard.swift
