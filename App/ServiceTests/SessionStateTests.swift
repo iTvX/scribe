@@ -371,7 +371,9 @@ extension RecoveryTests {
     }
 
     /// Command+Tab back, with Command still down on arrival and let go here.
-    @Test func aModifierHeldOnArrivalDoesNotSpoilTheFirstShiftTap() throws {
+    /// The window switcher may keep the release to itself.
+    @Test(arguments: [true, false])
+    func aModifierHeldOnArrivalDoesNotSpoilTheFirstShiftTap(releaseArrives: Bool) throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }
         let a = try fixture.makeClient(schema: "scribe_test")
@@ -379,9 +381,30 @@ extension RecoveryTests {
         fixture.changeModifiers(0x37, .command, in: a)
         a.adapter.deactivate(client: a.text)
         fixture.activate(a, held: .command)
-        fixture.changeModifiers(0x37, [], in: a)
+        if releaseArrives {
+            fixture.changeModifiers(0x37, [], in: a)
+        }
         fixture.tapShift(in: a)
         #expect(a.adapter.isASCIIMode == true)
+    }
+
+    /// The focus may leave a window and come back while Shift is down, as
+    /// when an app moves it from one of its views to another. The tap goes on,
+    /// and so does a click made during it.
+    @Test(arguments: [false, true], [false, true])
+    func aTapOutlastsActivatingAgain(deactivates: Bool, clicked: Bool) throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        let clicks = ClickMonitor()
+        a.adapter.hasClick = clicks.hasClick
+        fixture.activate(a)
+        fixture.changeModifiers(0x38, .shift, at: 100, in: a)
+        if clicked { clicks.record(100.05) }
+        if deactivates { a.adapter.deactivate(client: a.text) }
+        fixture.activate(a, held: .shift)
+        fixture.changeModifiers(0x38, [], at: 100.1, in: a)
+        #expect(a.adapter.isASCIIMode == !clicked)
     }
 
     /// InputMethodKit may activate a client again while it is composing.

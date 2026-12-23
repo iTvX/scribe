@@ -185,15 +185,20 @@ final class InputAdapter {
             self.client = client
             session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         }
+        let held = heldModifiers.subtracting(.capsLock)
+        // The focus may leave and come back while a key is down. Its release
+        // still comes here, and may be the end of a tap.
+        let isStillHeld = !held.isEmpty && held == modifiers.subtracting(.capsLock)
+        if !isStillHeld {
+            tap = nil
+        }
         if isReturning {
-            session.forgetHeldModifiers()
+            if !isStillHeld {
+                session.forgetHeldModifiers()
+            }
             updateCapsLock(capsLockOn)
         }
-        modifiers = heldModifiers.subtracting(.capsLock)
-        if capsLockOn {
-            modifiers.insert(.capsLock)
-        }
-        tap = nil
+        modifiers = capsLockOn ? held.union(.capsLock) : held
         onStateChange?()
         guard case .named(let layout) = configuration.keyboardLayout else { return nil }
         return layout
