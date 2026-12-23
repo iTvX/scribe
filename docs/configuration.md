@@ -183,7 +183,7 @@ patch:
     corner_radius: 5
     border_height: 0
     border_width: 8
-    font_face: PingFangSC
+    font_face: PingFangSC-Regular
     font_point: 16
     label_font_point: 12
     back_color: 0xFFFFFF
@@ -199,7 +199,7 @@ patch:
     corner_radius: 5
     border_height: 0
     border_width: 8
-    font_face: PingFangSC
+    font_face: PingFangSC-Regular
     font_point: 16
     label_font_point: 12
     back_color: 0x2D2D2D
@@ -230,7 +230,7 @@ patch:
     style:
       corner_radius: 5
       font:
-        face: PingFangSC
+        face: PingFangSC-Regular
         size: 16
       label_font:
         size: 12
@@ -251,7 +251,7 @@ patch:
     style:
       corner_radius: 5
       font:
-        face: PingFangSC
+        face: PingFangSC-Regular
         size: 16
       label_font:
         size: 12
@@ -275,7 +275,7 @@ patch:
       layout: linear
       corner_radius: 5
       padding: { horizontal: 8, vertical: 0 }
-      font: { face: PingFangSC, size: 16 }
+      font: { face: PingFangSC-Regular, size: 16 }
       label_font: { size: 12 }
     light:
       background: "#FFFFFF"
