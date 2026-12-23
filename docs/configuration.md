@@ -57,7 +57,7 @@
 
 选主题有两种办法：
 
-- 中书设置的「外观」页，在「主题配色」的「浅色主题」里选；「深色主题」留在「跟随浅色主题」。
+- 中书设置的「外观」页，在「主题」的「浅色模式」里点一个缩略图；「深色模式」留在「跟随浅色主题」。
 - 在 `scribe.custom.yaml` 里写，再重新部署：
 
 ```yaml
@@ -102,7 +102,7 @@ patch:
 | `appearance/orientation` | `style/text_orientation` | `horizontal` / `vertical` | 文字横写 / 竖写 |
 | `appearance/inline_preedit` | `style/inline_preedit` | 是 / 否 | 输入码显示在光标处，否则显示在候选窗里 |
 | `appearance/inline_candidate` | `style/inline_candidate` | 是 / 否 | 光标处显示当前高亮的候选，而不是输入码 |
-| `appearance/translucency` | `style/translucency` | 是 / 否 | 毛玻璃背景，背景色半透明时才看得出 |
+| `appearance/translucency` | `style/translucency` | 是 / 否 | 毛玻璃背景，背景色半透明时才看得出；系统配色的背景不透明，打开也没有变化 |
 | `appearance/mutual_exclusive` | `style/mutual_exclusive` | 是 / 否 | 半透明的颜色不互相叠加 |
 | `appearance/show_paging` | `style/show_paging` | 是 / 否 | 显示翻页箭头 |
 | `appearance/candidate_format` | `style/candidate_format` | 文字 | 一个候选怎么排，用 `[label]`、`[candidate]`、`[comment]`；鼠须管旧写法 `%c`、`%@` 也认 |
@@ -110,7 +110,7 @@ patch:
 | `appearance/label_font/face`、`…/size` | `style/label_font_face`、`style/label_font_point` | 字体名、点数 | 序号的字体 |
 | `appearance/comment_font/face`、`…/size` | `style/comment_font_face`、`style/comment_font_point` | 字体名、点数 | 注释的字体 |
 | `appearance/preedit_font/face`、`…/size` | `style/preedit_font_face`、`style/preedit_font_point` | 字体名、点数 | 候选窗里输入码的字体 |
-| `appearance/alpha` | `style/alpha` | 0 到 1 | 整个候选窗的不透明度 |
+| `appearance/alpha` | `style/alpha` | 0 到 1 | 整个候选窗的不透明度；中书设置里最低调到 20%，0 就完全看不见了 |
 | `appearance/corner_radius` | `style/corner_radius` | 点 | 候选窗的圆角 |
 | `appearance/highlight_corner_radius` | `style/hilited_corner_radius` | 点 | 高亮框的圆角 |
 | `appearance/padding/horizontal` | `style/border_width` | 点 | 候选窗左右的边距 |
@@ -120,7 +120,7 @@ patch:
 | `appearance/baseline_offset` | `style/base_offset` | 点 | 文字基线的偏移 |
 | `appearance/shadow_size` | `style/shadow_size` | 点 | 高亮的阴影大小 |
 | `appearance/highlight_expansion` | `style/surrounding_extra_expansion` | 点 | 其他候选背景的大小 |
-| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 记住候选窗的大小，减少跳动 |
+| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 记住候选窗的大小，减少跳动。只对竖写（`orientation: vertical`）起作用，所以中书设置里文字方向是「竖写」时才显示这一项 |
 | `appearance/status_message` | `style/status_message_type` | `long` / `short` / `mix` | 中西文、方案提示用完整名字、简称，还是有简称时用简称 |
 
 主题的 `style` 和配色的 `style` 可以设上表从 `layout` 到 `highlight_expansion` 的键，对应鼠须管配色方案里同名的键（比如 `themes/<ID>/style/padding/horizontal` 对应 `preset_color_schemes/<ID>/border_width`）。
