@@ -46,4 +46,30 @@ import Testing
         #expect(session == RimeSessionID(rawValue: session.rawValue, generation: engine.sessionGeneration))
         #expect(session != RimeSessionID(rawValue: session.rawValue, generation: engine.sessionGeneration - 1))
     }
+
+    /// Only the first session opens the user dictionaries, so only it asks.
+    @Test func theFirstSessionNeedsPermission() throws {
+        var asked = 0
+        var allows = false
+        engine.startNewGeneration()
+        engine.allowsFirstSession = { asked += 1; return allows }
+        defer { engine.allowsFirstSession = nil }
+
+        #expect(engine.createSession() == nil)
+        #expect(asked == 1)
+        allows = true
+        let first = try #require(engine.createSession())
+        #expect(asked == 2)
+        allows = false
+        let second = try #require(engine.createSession())
+        #expect(asked == 2)
+
+        engine.destroySession(first)
+        let third = try #require(engine.createSession())
+        #expect(asked == 2)
+        engine.destroySession(second)
+        engine.destroySession(third)
+        #expect(engine.createSession() == nil)
+        #expect(asked == 3)
+    }
 }

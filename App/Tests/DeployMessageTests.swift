@@ -19,6 +19,7 @@ import Testing
     }
 
     static let everyMessage: [DeployMessage] = [.start, .success, .failure]
+        + DeployMessage.DiskFull.allCases.map(DeployMessage.diskFull)
         + [.ignoredFiles([
             .init(file: BrokenConfigFile(name: "a.custom.yaml", tabLine: 3), isInTrash: false),
             .init(file: BrokenConfigFile(name: "default.yaml"), isInTrash: true),
@@ -77,5 +78,15 @@ import Testing
             Nothing in default.yaml, default.custom.yaml took effect, because of a syntax error. \
             Line 3 of default.custom.yaml is indented with a tab. default.yaml is now in the trash folder.
             """)
+    }
+
+    @Test func aFullDiskSaysWhatIsSafeAndWhatToDo() throws {
+        for kind in DeployMessage.DiskFull.allCases {
+            let texts = try Self.texts(.diskFull(kind), in: "zh-Hans")
+            #expect(texts.summary.hasPrefix("磁盘空间不足"))
+            #expect(texts.notice == texts.summary)
+            #expect(try #require(texts.detail).contains("学到的词都还在"))
+        }
+        #expect(try #require(Self.texts(.diskFull(.deploy), in: "zh-Hans").detail).contains("200"))
     }
 }

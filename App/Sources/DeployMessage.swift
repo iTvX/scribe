@@ -10,12 +10,22 @@ enum DeployMessage: Equatable {
     case failure
     /// librime reported success and left these files out.
     case ignoredFiles([IgnoredFile])
+    /// Something did not happen because the disk is full. It happens by
+    /// itself once there is room, so each says what is safe and what to do.
+    case diskFull(DiskFull)
 
     /// A config file librime could not parse.
     struct IgnoredFile: Equatable {
         var file: BrokenConfigFile
         /// librime moved it out of the user folder, to `trash`.
         var isInTrash: Bool
+    }
+
+    enum DiskFull: CaseIterable {
+        /// librime is not running: Chinese input is off.
+        case stopped
+        case deploy
+        case sync
     }
 
     /// From librime's "deploy" notification.
@@ -35,6 +45,9 @@ enum DeployMessage: Equatable {
         case .success: "deploy_success"
         case .failure: "deploy_failure"
         case .ignoredFiles: "ignored_files"
+        case .diskFull(.stopped): "disk_full_stopped"
+        case .diskFull(.deploy): "disk_full_deploy"
+        case .diskFull(.sync): "disk_full_sync"
         }
     }
 
@@ -58,6 +71,11 @@ enum DeployMessage: Equatable {
                 text += String(format: localized("ignored_file_in_trash"), ignored.file.name)
             }
             return text
+        case .diskFull(.stopped):
+            return localized("\(key)_detail")
+        case .diskFull(.deploy), .diskFull(.sync):
+            let room = DiskSpace.Need.deploy.bytes.formatted(.byteCount(style: .file))
+            return String(format: localized("\(key)_detail"), room)
         }
     }
 
@@ -67,6 +85,7 @@ enum DeployMessage: Equatable {
         switch self {
         case .start, .success, .failure: nil
         case .ignoredFiles(let files): ignored(files, localized)
+        case .diskFull: summary(localized)
         }
     }
 

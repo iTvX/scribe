@@ -14,4 +14,10 @@
 "ignored_file_tab" = " Line %2$@ of %1$@ is indented with a tab.";
 "ignored_file_in_trash" = " %@ is now in the trash folder.";
 "name_separator" = ", ";
+"disk_full_stopped" = "The disk is full: Chinese input is off";
+"disk_full_stopped_detail" = "The words Scribe learned are safe. Free some space, then switch to Scribe again to continue.";
+"disk_full_deploy" = "The disk is full: not deployed";
+"disk_full_deploy_detail" = "The words Scribe learned are safe. Scribe deploys by itself once %@ is free.";
+"disk_full_sync" = "The disk is full: user data not synced";
+"disk_full_sync_detail" = "The words Scribe learned are safe. Scribe syncs by itself once %@ is free.";
 "update_available" = "Version %@ is ready to install. Click to see what's new.";

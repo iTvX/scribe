@@ -612,6 +612,9 @@ extension RecoveryTests {
     private var clients: [Client] = []
     /// What the service told the user, in order.
     var told: [DeployMessage] = []
+    /// The room left on the user folder's disk, and how often it was asked for.
+    var free: Int64 = .max
+    var diskChecks = 0
 
     var user: URL { directory.appending(path: "user") }
 
@@ -669,8 +672,11 @@ extension RecoveryTests {
         """.appending(variants.keys.sorted().map { "  - schema: \($0)\n" }.joined())
             .write(to: shared.appending(path: "default.yaml"), atomically: true, encoding: .utf8)
         engine.notificationHandler = nil
+        engine.allowsFirstSession = nil
         // A test process has no notification center.
         service.post = { [weak self] in self?.told.append($0) }
+        service.diskSpace = DiskSpace(reported: { [weak self] _ in self?.diskChecks += 1; return self?.free },
+                                      canAllocate: { [weak self] bytes, _ in self.map { bytes <= $0.free } ?? true })
         let configuration = RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user,
                                               minimumLogLevel: 2, appName: "rime.scribe-state-tests")
         // Reloads and restarts use these directories too, never the user's own.
@@ -738,6 +744,7 @@ extension RecoveryTests {
     func close() {
         for client in clients { client.adapter.close() }
         engine.notificationHandler = nil
+        engine.allowsFirstSession = nil
         engine.stop()
         try? FileManager.default.removeItem(at: directory)
     }

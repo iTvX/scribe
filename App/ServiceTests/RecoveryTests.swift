@@ -18,7 +18,10 @@ import Testing
         #expect(!guardState.isRelaunchTooSoon(now: launchTime))
         let service = RimeService.shared
         service.engine.notificationHandler = nil
-        defer { service.engine.notificationHandler = nil }
+        defer {
+            service.engine.notificationHandler = nil
+            service.engine.allowsFirstSession = nil
+        }
         var warned = false
         service.start(launchGuard: guardState, logDirectory: nil, warning: { _ in warned = true }, now: launchTime.addingTimeInterval(1))
         #expect(warned)
@@ -36,7 +39,10 @@ import Testing
         #expect(!guardState.isRelaunchTooSoon(now: launchTime))
         let service = RimeService.shared
         service.engine.notificationHandler = nil
-        defer { service.engine.notificationHandler = nil }
+        defer {
+            service.engine.notificationHandler = nil
+            service.engine.allowsFirstSession = nil
+        }
         // Tripped on purpose, so librime never starts on the real user directory.
         service.start(launchGuard: guardState, logDirectory: nil, warning: { _ in }, now: launchTime.addingTimeInterval(1))
         #expect(!service.engine.isRunning)
