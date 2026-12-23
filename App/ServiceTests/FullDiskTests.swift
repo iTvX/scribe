@@ -177,6 +177,28 @@ extension RecoveryTests {
         #expect(fixture.told == [.diskFull(.deploy), .start, .success])
     }
 
+    /// librime announces a failed sync like a failed deploy.
+    @Test func aSyncTheDiskStoppedIsTriedAgain() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        // Nothing can be written where a file is in the way of the folder.
+        try fixture.write("", to: "blocked")
+        try fixture.write("installation_id: test\nsync_dir: '\(fixture.user.path)/blocked'\n", to: "installation.yaml")
+        fixture.service.request(.sync)
+        fixture.free = Self.little
+        await fixture.settle()
+        #expect(fixture.told == [.start, .diskFull(.sync)])
+
+        try fixture.write("installation_id: test\n", to: "installation.yaml")
+        fixture.free = .max
+        fixture.activate(a)
+        await fixture.settle()
+        #expect(fixture.told == [.start, .diskFull(.sync), .start, .success])
+        #expect(FileManager.default.fileExists(atPath: fixture.user.appending(path: "sync/test").path))
+    }
+
     /// A compile leaves an empty file when the disk fills up, and librime
     /// then fails in every deploy and session.
     @Test(arguments: ["launch", "reload"])

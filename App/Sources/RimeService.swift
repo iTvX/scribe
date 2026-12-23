@@ -49,12 +49,11 @@ extension RimeService: MaintenanceEngine {
         Log.app.notice("Reloading squirrel.yaml and scribe.yaml")
         let check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine, frontendOnly: true)
         FrontendConfig.deploy(engine)
-        let ignored = check.ignoredFiles()
-        if !ignored.isEmpty { tell(.ignoredFiles(ignored)) }
+        _ = tellIgnoredFiles(check.ignoredFiles())
         loadAppearance()
         modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
         // report_as_squirrel takes a restart of librime.
-        updateIdentity()
+        updateIdentity(after: check)
     }
 
     /// librime closes all sessions before syncing; each client starts a new
@@ -71,11 +70,11 @@ extension RimeService: MaintenanceEngine {
         }
         Log.app.notice("Syncing user data")
         finishCompositionBeforeDroppingSessions()
-        deployCheck = nil
         guard engine.syncUserData() else {
             tell(.syncFailure)
             return false
         }
+        underway.append(.sync)
         return true
     }
 }
@@ -155,6 +154,7 @@ final class RimeService {
 
     /// Takes librime's notifications and answers its question about the disk.
     func connectEngine() {
+        underway = []
         engine.notificationHandler = { [weak self] in self?.handle($0) }
         engine.allowsFirstSession = { [weak self] in self?.canOpenUserDictionaries() ?? true }
     }
@@ -169,10 +169,11 @@ final class RimeService {
                 // below would be skipped as still in maintenance.
                 engine.joinMaintenance()
             }
-            reportDeploy(notification.value)
+            let task = notification.value == "start" || underway.isEmpty ? nil : underway.removeFirst()
+            report(notification.value, of: task)
             resumeMaintenance()
             if notification.value != "start" {
-                updateIdentity()
+                updateIdentity(after: task?.check)
                 // Schemas, and their styles, are deployed now.
                 loadAppearance()
             }
@@ -183,21 +184,49 @@ final class RimeService {
         }
     }
 
-    /// Tells the user how a deploy went: what librime says, unless the disk
-    /// got in its way or it left a broken file out.
-    private func reportDeploy(_ event: String) {
-        guard let message = DeployMessage(event: event) else { return }
-        if message == .failure, !hasRoom(for: .deploy) { return postpone(.reload) }
-        let ignored = message == .success ? deployCheck?.ignoredFiles() ?? [] : []
-        tell(ignored.isEmpty ? message : .ignoredFiles(ignored))
+    /// A deploy or sync whose end librime has not announced yet, or has but
+    /// it was not handled here: the next one can start before that.
+    private enum Underway {
+        case deploy(DeployCheck)
+        case sync
+
+        var check: DeployCheck? {
+            if case .deploy(let check) = self { check } else { nil }
+        }
     }
 
-    /// What the last deploy may have ignored; nil after a sync.
-    private var deployCheck: DeployCheck?
+    /// In the order librime announces them, which is the same event for both.
+    private var underway: [Underway] = []
+
+    /// Tells the user how a deploy or sync went: what librime says, unless the
+    /// disk got in its way or it left a broken file out.
+    private func report(_ event: String, of task: Underway?) {
+        guard let message = DeployMessage(event: event) else { return }
+        if message == .failure, !hasRoom(for: .deploy) {
+            if case .sync = task { return postpone(.sync) }
+            return postpone(.reload)
+        }
+        if message == .success, tellIgnoredFiles(task?.check?.ignoredFiles() ?? ignoredBeforeSync) { return }
+        tell(message)
+    }
+
+    /// What a deploy ignored that a sync comes right after, as after an
+    /// import. The sync's 部署完成 would replace the message, so it is told
+    /// again then.
+    private var ignoredBeforeSync: [DeployMessage.IgnoredFile] = []
+
+    /// False if there are none.
+    private func tellIgnoredFiles(_ files: [DeployMessage.IgnoredFile]) -> Bool {
+        let isSyncNext = maintenance.pending.contains(.sync) || !underway.isEmpty
+        ignoredBeforeSync = isSyncNext ? files : []
+        guard !files.isEmpty else { return false }
+        tell(.ignoredFiles(files))
+        return true
+    }
 
     /// Starts librime, if the disk has room for it. With `deploying` it then
     /// deploys if the user's files changed, if there is room for that too.
-    func startEngine(deploying: Bool) {
+    func startEngine(deploying: Bool, after earlier: DeployCheck? = nil) {
         guard hasRoom(for: .run) else {
             isStartPostponed = true
             Log.app.error("The disk is full; not starting librime")
@@ -213,7 +242,7 @@ final class RimeService {
         let removed = canDeploy ? BuildFolder.removeEmptyBinaries(in: configuration.userDataDirectory) : []
         engine.start(configuration)
         if canDeploy, deploying || !removed.isEmpty {
-            startMaintenance(fullCheck: !removed.isEmpty)
+            startMaintenance(fullCheck: !removed.isEmpty, after: earlier)
         } else if deploying {
             // The last deploy's files still work.
             loadAppearance()
@@ -298,11 +327,13 @@ final class RimeService {
     // MARK: Configuration
 
     /// Starts maintenance, deploying the frontend's config files on the way,
-    /// and reads them again.
-    func startMaintenance(fullCheck: Bool) {
-        let check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine)
+    /// and reads them again. `earlier` is the check of a deploy it follows at
+    /// once, whose message its own replaces.
+    func startMaintenance(fullCheck: Bool, after earlier: DeployCheck? = nil) {
+        var check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine)
+        if let earlier { check.include(earlier) }
         let started = FrontendConfig.startMaintenance(engine, fullCheck: fullCheck)
-        deployCheck = started ? check : nil
+        if started { underway.append(.deploy(check)) }
         settings = ScribeSettings.load(from: engine)
         modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
         if !started {
@@ -363,7 +394,7 @@ final class RimeService {
     /// deploy. librime takes the names when it starts, so a change is kept
     /// for the next launch and librime starts again now; clients start new
     /// sessions on their next keys.
-    private func updateIdentity() {
+    private func updateIdentity(after check: DeployCheck?) {
         guard let compatibility = ScribeCompatibility.load(from: engine) else { return }
         let identity = DistributionIdentity(compatibility)
         // Without room to start again, the next deploy sees to it.
@@ -373,9 +404,7 @@ final class RimeService {
         self.identity = identity
         finishCompositionBeforeDroppingSessions()
         engine.stop()
-        let earlier = deployCheck
-        startEngine(deploying: true)
-        if let earlier { deployCheck?.include(earlier) }
+        startEngine(deploying: true, after: check)
     }
 
     /// Where librime runs: the user's directories, with the distribution the

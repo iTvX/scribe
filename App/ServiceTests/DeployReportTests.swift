@@ -110,4 +110,64 @@ extension RecoveryTests {
         await fixture.settle()
         #expect(fixture.told == [.start, .success])
     }
+
+    /// An import asks for both, one behind the other. The sync's result
+    /// replaces the deploy's, so it must not be 部署完成 either.
+    @Test func aSyncRightAfterADeployRepeatsWhatItIgnored() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        try fixture.write(Self.broken, to: "default.custom.yaml")
+        let ignored = DeployMessage.ignoredFiles([.init(file: BrokenConfigFile(name: "default.custom.yaml"), isInTrash: false)])
+
+        fixture.service.request(.reload)
+        fixture.service.request(.sync)
+        await fixture.settle()
+        await fixture.settle()
+        #expect(fixture.told == [.start, ignored, .start, ignored])
+
+        // A sync by itself says how the sync went.
+        fixture.told = []
+        fixture.service.request(.sync)
+        await fixture.settle()
+        #expect(fixture.told == [.start, .success])
+    }
+
+    /// The next deploy can start before the result of the last one is
+    /// handled, which must not lose what only the last one knew.
+    @Test func eachDeployReportsItsOwnFiles() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        try fixture.write("config_version: '9'\n  menu: {page_size: 8}\n", to: "default.yaml")
+        fixture.service.request(.reload)
+        fixture.engine.joinMaintenance()
+        fixture.service.request(.reload)
+        await fixture.settle()
+        await fixture.settle()
+        #expect(fixture.told == [
+            .start, .ignoredFiles([.init(file: BrokenConfigFile(name: "default.yaml"), isInTrash: true)]), .start, .success,
+        ])
+    }
+
+    /// A changed report_as_squirrel restarts librime, which deploys again if
+    /// it finds changes. The file is in `trash` by then.
+    @Test func aRestartRightAfterADeployRepeatsWhatItIgnored() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let identity = fixture.service.identity
+        defer { identity.store(in: .standard) }
+        try fixture.write("config_version: '9'\n  menu: {page_size: 8}\n", to: "default.yaml")
+        try fixture.write("patch:\n  compatibility/report_as_squirrel: \(identity == .scribe)\n", to: "scribe.custom.yaml")
+        // Newer than any deploy, so librime always finds a change.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 3600)],
+                                              ofItemAtPath: fixture.user.appending(path: "scribe.custom.yaml").path)
+        fixture.service.request(.reload)
+        await fixture.settle()
+        await fixture.settle()
+        let ignored = DeployMessage.ignoredFiles([.init(file: BrokenConfigFile(name: "default.yaml"), isInTrash: true)])
+        #expect(fixture.service.identity != identity)
+        #expect(fixture.told == [.start, ignored, .start, ignored])
+    }
 }
