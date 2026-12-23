@@ -8,6 +8,9 @@ struct LooksView: View {
     var model: LooksModel
     @State private var showingConversion = false
     @State private var showsDetails = false
+    /// The lower cards come a moment after the first frame: nobody sees them
+    /// yet, and making their controls takes a third of the time to open.
+    @State private var showsLowerCards = false
     @State private var isPointerOverSettings = false
     @State private var layout = PinnedLayout()
     @State private var focus = LooksFocus()
@@ -27,10 +30,12 @@ struct LooksView: View {
                             if !settings.diagnostics.isEmpty { DiagnosticsCard(diagnostics: settings.diagnostics) }
                             ThemeSection(model: model, isDark: isDark).background(PinnedScroll(layout: layout))
                             WindowSection(model: model)
-                            TextSection(model: model)
-                            SizeSection(model: model, isExpanded: $showsDetails)
-                            if let offer = model.conversionOffer {
-                                ConversionBanner(model: model, offer: offer) { showingConversion = true }
+                            if showsLowerCards {
+                                TextSection(model: model)
+                                SizeSection(model: model, isExpanded: $showsDetails)
+                                if let offer = model.conversionOffer {
+                                    ConversionBanner(model: model, offer: offer) { showingConversion = true }
+                                }
                             }
                         }
                         .onHover { isPointerOverSettings = $0 }
@@ -53,6 +58,10 @@ struct LooksView: View {
             }
         }
         .environment(focus)
+        .task {
+            await Task.yield()
+            showsLowerCards = true
+        }
         .onAppear(perform: model.reloadIfNeeded)
         .sheet(isPresented: $showingConversion) {
             if let offer = model.conversionOffer {

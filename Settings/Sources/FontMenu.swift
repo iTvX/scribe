@@ -15,7 +15,7 @@ struct FontChoice: Equatable, Sendable {
 struct FontMenu: Equatable, Sendable {
     /// Those of 苹方, 宋体 and 楷体 that are installed.
     var usual: [FontChoice] = []
-    /// The other installed fonts with Chinese characters, by title.
+    /// The other installed fonts with Chinese characters.
     var others: [FontChoice] = []
 
     enum Selection: Equatable {
@@ -60,7 +60,16 @@ struct FontMenu: Equatable, Sendable {
             guard let name = [family, CTFontCopyPostScriptName(font) as String].first(where: isFound) else { return nil }
             return FontChoice(title: chineseName(of: font) ?? family, name: name)
         }
-        return FontMenu(usual: usual, others: others.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
+        return FontMenu(usual: usual, others: sorted(others))
+    }
+
+    /// By pinyin, with the titles that are not Chinese at the end.
+    static func sorted(_ fonts: [FontChoice]) -> [FontChoice] {
+        func isLatin(_ title: String) -> Bool { title.unicodeScalars.first?.isASCII ?? true }
+        return fonts.sorted { one, other in
+            if isLatin(one.title) != isLatin(other.title) { return isLatin(other.title) }
+            return one.title.compare(other.title, options: [.numeric, .caseInsensitive], locale: Locale(identifier: "zh_CN")) == .orderedAscending
+        }
     }
 
     /// Whether the name, written as it is, gives the candidate window this font.

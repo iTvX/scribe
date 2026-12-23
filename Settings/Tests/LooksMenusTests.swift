@@ -36,6 +36,11 @@ struct LooksMenusTests {
         #expect(!menu.others.contains { $0.name == "Avenir" || $0.name.hasPrefix(".") || $0.title.isEmpty })
     }
 
+    @Test func chineseTitlesComeFirst() {
+        let titles = ["Kai", "隶变-简", "Hei", "魏碑-简", "报隶-简"]
+        #expect(FontMenu.sorted(titles.map { FontChoice(title: $0, name: $0) }).map(\.title) == ["报隶-简", "隶变-简", "魏碑-简", "Hei", "Kai"])
+    }
+
     @Test @MainActor func thePopUpSaysWhatIsSelected() throws {
         var chosen: [String] = [], typing: [Bool] = []
         func popUp(_ selection: FontMenu.Selection, isTyping: Bool = false) -> FontPopUp {
