@@ -35,6 +35,9 @@ struct LooksMeasurements {
         ("opacity", { $0.set("appearance/alpha", AppearanceEdits.number(Double(30 + $1) / 100)) }),
         ("font size", { $0.setField("appearance/font/size", text: "\(20 + $1)") }),
         ("font name", { $0.setField("appearance/font/face", text: String(repeating: "P", count: $1 + 1)) }),
+        ("theme", { $0.selectTheme(["scribe_blue", "aqua", "scribe_vermilion", "native"][$1 % 4]) }),
+        // The preview grows and shrinks, and everything below moves.
+        ("height of the preview", { $0.setField("appearance/font/size", text: $1 % 2 == 0 ? "13" : "40") }),
     ]
 
     @Test(arguments: LooksSample.allCases) func modelAndReads(_ sample: LooksSample) throws {
@@ -79,7 +82,7 @@ struct LooksMeasurements {
             var last = ContinuousClock.now, gap = 0.0
             let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             // The last tile of the first rows is drawn last.
-            let tiles = ThemeTiles.all(model.themes, shipped: model.settings?.shippedThemeIDs ?? [], isDark: isDark, selected: isDark ? ThemeTile.followID : model.lightThemeID)
+            let tiles = ThemeTiles.all(model.themes, shipped: model.settings?.shippedThemeIDs ?? [], isDark: isDark)
             while tiles.prefix(8).contains(where: { model.themePictures.picture(of: $0.id, isDark: isDark).image == nil }), passed(since: start) < 3000 {
                 try await Task.sleep(for: .milliseconds(1))
                 view.layoutSubtreeIfNeeded()

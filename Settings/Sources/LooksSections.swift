@@ -7,9 +7,10 @@ struct WindowSection: View {
     var model: LooksModel
 
     var body: some View {
+        let fields = Self.fields.filter(applies)
         SettingsCard(title: "排列与显示", spacing: 0) {
-            LockHint(model: model, fields: Self.fields)
-            ForEach(Self.fields.filter(applies)) { field in
+            LockHint(model: model, fields: fields)
+            ForEach(fields) { field in
                 if field.kind == .choice {
                     ChoiceRow(model: model, field: field, row: model.row(field.path))
                 } else {
@@ -19,9 +20,10 @@ struct WindowSection: View {
         }
     }
 
-    /// 记住候选窗大小 does something only for vertical text.
+    /// 记住候选窗大小 does something only for vertical text. An unsaved change
+    /// of it shows all the same, or nothing would say what there is to save.
     private func applies(_ field: LooksField) -> Bool {
-        guard field.path == "appearance/memorize_size" else { return true }
+        guard field.path == "appearance/memorize_size", !model.row(field.path).isEdited else { return true }
         let orientation = model.row("appearance/orientation")
         return orientation.value == "vertical" || orientation.darkValue == "vertical"
     }

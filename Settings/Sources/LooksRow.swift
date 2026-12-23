@@ -142,6 +142,10 @@ struct LooksRow: Equatable, Sendable {
     var lockReason: String?
     /// What is wrong with the typed text, which is not in effect then.
     var problem: String?
+    /// For a row with a menu: whether its text field shows. Typing never
+    /// closes it, also where the text is one the menu has; a choice from the
+    /// menu, 恢复默认, another theme, 撤销修改 and 保存 do.
+    var isFieldOpen = false
     /// Where the value is set, or what an edit does first.
     var notes: [String]
 }

@@ -25,6 +25,9 @@ final class LooksModel {
     private(set) var status: SaveStatus?
     /// Set when a conversion found the file changed: the page reloads when it opens again.
     private(set) var needsReload = false
+    /// The selected themes that do not exist, for light and for dark mode, as
+    /// the files have them. They stay to be chosen while the page is edited.
+    private(set) var missingThemes: [Bool: String] = [:]
 
     /// The light and dark looks with the edits applied, as a save gives them.
     private(set) var preview: Appearance?
@@ -38,6 +41,9 @@ final class LooksModel {
     /// or another theme is selected. `undoCopies` takes them back.
     private(set) var copyNotice: String?
     private(set) var hasEdits = false
+    /// Whether an unsaved edit is about the themes and shows in no row: other
+    /// ones are selected, or a copy that is not selected is deleted.
+    private(set) var isThemeEdited = false
     /// The fields whose text cannot be saved, in page order.
     private(set) var invalidFields: [LooksField] = []
     /// The offer when Squirrel-format settings could move to scribe.custom.yaml.
@@ -55,6 +61,12 @@ final class LooksModel {
     /// What was typed, where it is not simply the value: text that cannot be
     /// saved, or another way to write it such as "16.".
     private(set) var fieldDrafts: [String: SettingsFieldDraft] = [:]
+    /// The rows with a menu whose text field was opened or typed in; see
+    /// `LooksRow.isFieldOpen`.
+    @ObservationIgnored private var openFields: Set<String> = []
+    /// Counts the edits made below the gallery, which may give it another
+    /// tile; see `PinnedScroll`.
+    private(set) var rowEdits = 0
     /// The typed text from before the edit that made the latest copies.
     @ObservationIgnored private var draftsBeforeCopies: [String: SettingsFieldDraft] = [:]
     /// Whether `status` is about `invalidFields`, and goes when they do.
@@ -63,6 +75,7 @@ final class LooksModel {
 
     static let themePath = "appearance/theme"
     static let darkThemePath = "appearance/dark_theme"
+    private static let formatPath = "appearance/candidate_format"
 
     init(directories: SettingsDirectories) {
         self.directories = directories
@@ -78,6 +91,8 @@ final class LooksModel {
         status = nil
         statusIsAboutFields = false
         fieldDrafts = [:]
+        openFields = []
+        missingThemes = [:]
         editor = nil
         settings = nil
         conversionOffer = nil
@@ -96,6 +111,9 @@ final class LooksModel {
             self.settings = settings
             let editor = AppearanceEditor(settings: settings)
             self.editor = editor
+            for (isDark, id) in [(false, editor.lightThemeID), (true, editor.darkThemeID)] {
+                if let id, !editor.themes.contains(where: { $0.id == id }) { missingThemes[isDark] = id }
+            }
             conversionOffer = settings.conversion.flatMap {
                 $0.isEmpty ? nil : ConversionOffer(conversion: $0, themes: settings.themes)
             }
@@ -124,9 +142,11 @@ final class LooksModel {
     /// it was an error that reading again settles.
     func reload(activeSchema: String?, schemaName: String?) {
         let said = status.flatMap { $0.isError ? nil : $0 }
-        let draft = draft()
+        let (draft, open) = (draft(), openFields)
         load(activeSchema: activeSchema, schemaName: schemaName)
         if let draft { try? restore(draft) }
+        openFields.formUnion(open)
+        refresh()
         if !hasEdits { status = said }
     }
 
@@ -159,6 +179,9 @@ final class LooksModel {
         return id.isEmpty ? nil : id
     }
 
+    /// Whether a theme is the light or the dark one.
+    func isSelected(_ id: String) -> Bool { id == lightThemeID || id == darkThemeID }
+
     /// What the gallery calls a theme.
     func themeName(_ id: String) -> String {
         themeNames[id] ?? id
@@ -173,6 +196,7 @@ final class LooksModel {
             themeNames = [:]
             copyNotice = nil
             hasEdits = false
+            isThemeEdited = false
             invalidFields = []
             gallery = nil
             thumbnails = [:]
@@ -201,6 +225,7 @@ final class LooksModel {
                     }
                 }
             }
+            row.isFieldOpen = openFields.contains(path) || path == Self.formatPath && (row.problem != nil || FormatMenu.preset(for: row.value) == nil)
             rows[path] = row
         }
         self.rows = rows
@@ -211,6 +236,10 @@ final class LooksModel {
         }
         invalidFields = LooksField.all.filter { rows[$0.path]?.problem != nil }
         hasEdits = !editor.edits.isEmpty || !invalidFields.isEmpty
+        isThemeEdited = row(Self.themePath).isEdited || row(Self.darkThemePath).isEdited || editor.edits.pending.keys.contains { path in
+            let parts = path.split(separator: "/")
+            return parts.count > 1 && parts[0] == "themes" && !isSelected(String(parts[1]))
+        }
         if editor.newCopies == nil { copyNotice = nil }
         if statusIsAboutFields, invalidFields.isEmpty {
             status = nil
@@ -284,8 +313,22 @@ final class LooksModel {
         default:
             guard let field = LooksField.field(path), field.accepts(text), row(path).lockReason == nil else { return }
             fieldDrafts.removeValue(forKey: path)
+            openFields.remove(path)
+            rowEdits += 1
             edit { $0.set(path, to: value) }
         }
+    }
+
+    /// Shows or hides the text field of a row with a menu, for 其他… and
+    /// 自定义…. Hidden, it leaves the value as it is in effect.
+    func setFieldOpen(_ path: String, _ isOpen: Bool) {
+        guard readOnlyReason == nil else { return }
+        rowEdits += 1
+        if isOpen { openFields.insert(path) } else {
+            openFields.remove(path)
+            fieldDrafts.removeValue(forKey: path)
+        }
+        refresh()
     }
 
     /// Takes what is in a text field, finished or not. Text that stands for
@@ -295,6 +338,8 @@ final class LooksModel {
         var draft = SettingsFieldDraft(text: text)
         if case .number(let range) = field.kind { (draft.minimum, draft.maximum) = (range.lowerBound, range.upperBound) }
         fieldDrafts.removeValue(forKey: path)
+        openFields.insert(path)
+        rowEdits += 1
         edit(typing: (path, draft)) { editor in
             if case .value(let value) = field.read(text) { editor.set(path, to: .scalar(value)) }
         }
@@ -304,20 +349,30 @@ final class LooksModel {
     func reset(_ path: String) {
         guard readOnlyReason == nil else { return }
         let isTheme = path == Self.themePath || path == Self.darkThemePath
-        if isTheme { fieldDrafts = [:] } else { fieldDrafts.removeValue(forKey: path) }
+        if isTheme { closeFields() } else {
+            fieldDrafts.removeValue(forKey: path)
+            openFields.remove(path)
+            rowEdits += 1
+        }
         edit { $0.reset(path) }
+    }
+
+    /// Another theme has values of its own.
+    private func closeFields() {
+        fieldDrafts = [:]
+        openFields = []
     }
 
     func selectTheme(_ id: String) {
         guard id != lightThemeID, readOnlyReason == nil else { return }
-        fieldDrafts = [:]
+        closeFields()
         edit { $0.selectTheme(id) }
     }
 
     /// Nil is 跟随浅色主题.
     func selectDarkTheme(_ id: String?) {
         guard id == nil || id != darkThemeID, readOnlyReason == nil else { return }
-        fieldDrafts = [:]
+        closeFields()
         edit { $0.selectDarkTheme(id) }
     }
 
@@ -325,6 +380,8 @@ final class LooksModel {
     func undoCopies() {
         guard copyNotice != nil, readOnlyReason == nil else { return }
         fieldDrafts = draftsBeforeCopies
+        openFields = Set(fieldDrafts.keys)
+        rowEdits += 1
         edit { $0.undoCopies() }
     }
 
@@ -340,7 +397,7 @@ final class LooksModel {
     /// Deletes a copy when saved; where it is selected, its original is again.
     func deleteCopy(_ id: String) {
         guard canDeleteCopy(id) else { return }
-        fieldDrafts = [:]
+        closeFields()
         edit { $0.deleteCopy(id) }
     }
 
@@ -362,6 +419,17 @@ final class LooksModel {
         guard !Task.isCancelled, version == thumbnailVersion else { return }
         thumbnails = looks
         drawnThumbnailVersion = version
+    }
+
+    /// What dark mode shows while it follows the light theme, for the picture
+    /// of that choice. Worked out away from the main thread.
+    func followingLook() async -> Appearance? {
+        guard let editor, darkThemeID != nil else { return preview }
+        return await Task.detached(priority: .userInitiated) {
+            var editor = editor
+            editor.selectDarkTheme(nil)
+            return editor.appearance
+        }.value
     }
 
     // MARK: - Saving
@@ -425,6 +493,7 @@ final class LooksModel {
         // A save compares the file with what these edits began from.
         editor.expectFile(draft.original)
         fieldDrafts = draft.fields.filter { LooksField.field($0.key) != nil }
+        openFields = Set(fieldDrafts.keys)
         self.settings?.customText = draft.original
         self.editor = editor
         if let made = editor.newCopies {

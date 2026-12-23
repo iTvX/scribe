@@ -22,9 +22,13 @@ final class PinnedLayout {
     /// Scrolls by as much as the visible part of the settings lost or won.
     fileprivate func setPinnedHeight(_ height: CGFloat) {
         defer { pinnedHeight = height }
-        guard let old = pinnedHeight, old != height, let scrollView else { return }
+        if let old = pinnedHeight, old != height { scroll(by: height - old) }
+    }
+
+    fileprivate func scroll(by distance: CGFloat) {
+        guard let scrollView else { return }
         let clip = scrollView.contentView
-        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: max(0, clip.bounds.origin.y + height - old)))
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: max(0, clip.bounds.origin.y + distance)))
         scrollView.reflectScrolledClipView(clip)
     }
 }
@@ -38,19 +42,47 @@ struct PinnedHeight: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) { layout.setPinnedHeight(height) }
 }
 
-/// Inside the settings that scroll: finds their scroll view.
-struct PinnedScroll: NSViewRepresentable {
+/// Behind the gallery, the first thing that scrolls: finds the scroll view,
+/// and keeps the rows below where they are when an edit there gives the
+/// gallery one more row of tiles, or one less.
+struct PinnedScroll: View {
+    var model: LooksModel
     var layout: PinnedLayout
 
-    final class Finder: NSView {
-        var layout: PinnedLayout?
-        override func viewDidMoveToWindow() { layout?.scrollView = enclosingScrollView }
+    var body: some View { Representable(edits: model.rowEdits, layout: layout) }
+
+    private struct Representable: NSViewRepresentable {
+        var edits: Int
+        var layout: PinnedLayout
+
+        func makeNSView(context: Context) -> Finder {
+            let view = Finder()
+            view.layout = layout
+            view.edits = edits
+            return view
+        }
+
+        func updateNSView(_ view: Finder, context: Context) {
+            guard view.edits != edits else { return }
+            view.edits = edits
+            view.isAfterEdit = true
+            // The new height comes with this update. A later one has another
+            // reason, such as 显示全部 or a wider window.
+            Task { view.isAfterEdit = false }
+        }
     }
 
-    func makeNSView(context: Context) -> Finder {
-        let view = Finder()
-        view.layout = layout
-        return view
+    private final class Finder: NSView {
+        var layout: PinnedLayout?
+        var edits = 0
+        var isAfterEdit = false
+
+        override func viewDidMoveToWindow() { layout?.scrollView = enclosingScrollView }
+
+        override func setFrameSize(_ size: NSSize) {
+            let change = size.height - frame.height
+            super.setFrameSize(size)
+            if isAfterEdit, change != 0 { layout?.scroll(by: change) }
+        }
     }
-    func updateNSView(_ view: Finder, context: Context) {}
 }

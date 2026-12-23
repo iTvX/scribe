@@ -1,5 +1,6 @@
 import AppKit
 import RimeKit
+import ScribeUI
 import SwiftUI
 
 @main
@@ -77,6 +78,7 @@ struct ScribeSettingsApp: App {
     private func launch() {
         guard delegate.updates == nil else { return }
         delegate.updates = updates
+        CandidatePreview.prepareFonts()
         let refresh = { [defaults, looks] in
             defaults.load()
             looks.load(

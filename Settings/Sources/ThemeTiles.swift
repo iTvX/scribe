@@ -27,8 +27,9 @@ enum ThemeTiles {
 
     /// The user's copies and own themes come first, then 系统, Scribe's themes
     /// and Squirrel's presets; in dark mode 跟随浅色主题 is before them all.
-    /// `selected` is listed even if no such theme exists.
-    static func all(_ themes: [ThemeInfo], shipped: Set<String>, isDark: Bool, selected: String) -> [ThemeTile] {
+    /// `missing` is the selected theme if it does not exist: it is listed too,
+    /// so it can be chosen again after another one was tried.
+    static func all(_ themes: [ThemeInfo], shipped: Set<String>, isDark: Bool, missing: String? = nil) -> [ThemeTile] {
         func rank(_ theme: ThemeInfo) -> Int {
             if case .native = theme.origin { return 3 }
             if theme.isCopy { return 1 }
@@ -40,8 +41,8 @@ enum ThemeTiles {
         var tiles = ordered.map { theme in
             ThemeTile(id: theme.id, name: names[theme.id] ?? theme.id, help: help(for: theme), isCopy: theme.isCopy)
         }
-        if selected != ThemeTile.followID, !themes.contains(where: { $0.id == selected }) {
-            tiles.insert(ThemeTile(id: selected, name: selected, help: "没有这个主题：\(selected)"), at: 0)
+        if let missing, !themes.contains(where: { $0.id == missing }) {
+            tiles.insert(ThemeTile(id: missing, name: missing, help: "没有这个主题：\(missing)"), at: 0)
         }
         if isDark {
             tiles.insert(ThemeTile(id: ThemeTile.followID, name: "跟随浅色主题", help: "深色模式下也用浅色模式的主题；它自带深色配色时用那一套"), at: 0)
@@ -70,7 +71,8 @@ enum ThemeTiles {
     static func names(of themes: [ThemeInfo]) -> [String: String] {
         let parts = themes.map(NameParts.init)
         var names = parts.map { $0.short(adding: "") }
-        for group in Dictionary(grouping: names.indices, by: { names[$0] }).values where group.count > 1 {
+        // A copy says which one of them it is of, as they do.
+        for group in Dictionary(grouping: parts.indices, by: { parts[$0].chinese }).values where group.count > 1 {
             // 純粹的形式 and 純粹的形式 Custom, not all of Purity of Form Custom.
             let rests = group.map { parts[$0].rest.split(separator: " ") }
             let shared = rests.dropFirst().reduce(rests[0]) { common, words in

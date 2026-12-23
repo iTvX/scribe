@@ -297,6 +297,56 @@ struct LooksModelTests {
         }
     }
 
+    /// The first tile of dark mode is drawn from what a click on it gives.
+    @Test func followingShowsWhatAClickOnItGives() async throws {
+        for sample in LooksSample.allCases {
+            for light in ["scribe_blue", "aqua", "native"] {
+                let model = try LooksFixture(sample).model()
+                model.selectTheme(light)
+                model.selectDarkTheme("scribe_pale")
+                let shown = await model.followingLook()
+                model.selectDarkTheme(nil)
+                #expect(shown == model.preview)
+                #expect(await model.followingLook() == model.preview)
+            }
+        }
+    }
+
+    @Test func aSelectedThemeThatIsMissingStaysToBeChosen() throws {
+        let fixture = try LooksFixture(files: ["scribe.custom.yaml": "patch:\n  appearance/theme: gone\n  appearance/dark_theme: lost\n"])
+        let model = fixture.model()
+        #expect(model.missingThemes == [false: "gone", true: "lost"])
+        model.selectTheme("aqua")
+        model.selectDarkTheme(nil)
+        #expect(model.missingThemes == [false: "gone", true: "lost"])
+        model.selectTheme("gone")
+        #expect(model.lightThemeID == "gone")
+        model.selectTheme("aqua")
+        model.save()
+        #expect(model.missingThemes.isEmpty)
+    }
+
+    /// What no row shows is said by the dot at 主题.
+    @Test func editsOfThemesAreToldApart() throws {
+        let fixture = try LooksFixture(.maxScribe)
+        var model = fixture.model()
+        model.set(Self.size, "30")
+        let copy = model.lightThemeID
+        model.save()
+        model = fixture.model()
+        #expect(!model.isThemeEdited)
+        model.set(Self.size, "31")
+        #expect(model.lightThemeID == copy && model.hasEdits && !model.isThemeEdited)
+        model.revert()
+        model.selectTheme("aqua")
+        #expect(model.isThemeEdited)
+        model.save()
+        model = fixture.model()
+        #expect(!model.isSelected(copy) && model.canDeleteCopy(copy))
+        model.deleteCopy(copy)
+        #expect(model.lightThemeID == "aqua" && model.hasEdits && model.isThemeEdited)
+    }
+
     /// 转换 found the file changed: the page loads it again when it opens the
     /// next time, unless 撤销修改 has done so or there are edits by then.
     @Test(arguments: [false, true])

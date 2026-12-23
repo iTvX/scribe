@@ -17,8 +17,8 @@ struct ThemeTilesTests {
     ]
     private static let shipped: Set<String> = ["native", "scribe_blue", "scribe_pale", "scribe_vermilion", "aqua", "purity_of_form"]
 
-    private func tiles(isDark: Bool = false, selected: String = "native") -> [ThemeTile] {
-        ThemeTiles.all(Self.themes, shipped: Self.shipped, isDark: isDark, selected: selected)
+    private func tiles(isDark: Bool = false, missing: String? = nil) -> [ThemeTile] {
+        ThemeTiles.all(Self.themes, shipped: Self.shipped, isDark: isDark, missing: missing)
     }
 
     @Test func ownThemesComeFirstThenScribesThenSquirrels() {
@@ -28,14 +28,12 @@ struct ThemeTilesTests {
             "scribe_vermilion", "scribe_pale", "scribe_blue", "aqua", "purity_of_form",
         ])
         #expect(tiles(isDark: true).map(\.id) == [ThemeTile.followID] + ids)
-        // What is selected has nothing to do with the order.
-        #expect(tiles(selected: "aqua").map(\.id) == ids)
     }
 
     @Test func aMissingThemeIsStillListed() {
-        #expect(tiles(selected: "gone").first == ThemeTile(id: "gone", name: "gone", help: "没有这个主题：gone"))
-        #expect(tiles(isDark: true, selected: "gone").prefix(2).map(\.id) == [ThemeTile.followID, "gone"])
-        #expect(tiles(isDark: true, selected: ThemeTile.followID).count == Self.themes.count + 1)
+        #expect(tiles(missing: "gone").first == ThemeTile(id: "gone", name: "gone", help: "没有这个主题：gone"))
+        #expect(tiles(isDark: true, missing: "gone").prefix(2).map(\.id) == [ThemeTile.followID, "gone"])
+        #expect(tiles(missing: "aqua") == tiles())
     }
 
     @Test func namesAreShortAndTellThemesApart() {
@@ -47,6 +45,10 @@ struct ThemeTilesTests {
         #expect(names["mine_copy"] == "我的（自定义 2）")
         #expect(names["nameless"] == "nameless")
         #expect(Set(names.values).count == names.count)
+        // A copy of one of two themes says which.
+        let wechat = [("light", "微信／WeChat Light", false), ("dark", "微信／WeChat Dark", false), ("copy", "微信／WeChat Dark（自定义）", true)]
+            .map { ThemeInfo(id: $0, name: $1, author: nil, hasDark: false, origin: .scribe, isCopy: $2) }
+        #expect(ThemeTiles.names(of: wechat) == ["light": "微信 Light", "dark": "微信 Dark", "copy": "微信 Dark（自定义）"])
         let twins = ["a", "b"].map { ThemeInfo(id: $0, name: "双胞胎", author: nil, hasDark: false, origin: .scribe) }
         #expect(ThemeTiles.names(of: twins) == ["a": "双胞胎 · a", "b": "双胞胎 · b"])
     }
@@ -74,7 +76,7 @@ struct ThemeTilesTests {
     @Test @MainActor func aClickDoesNotChangeTheList() throws {
         let model = try LooksFixture(.maxScribe).model()
         func ids() -> [String] {
-            ThemeTiles.all(model.themes, shipped: model.settings?.shippedThemeIDs ?? [], isDark: false, selected: model.lightThemeID).map(\.id)
+            ThemeTiles.all(model.themes, shipped: model.settings?.shippedThemeIDs ?? [], isDark: false).map(\.id)
         }
         let before = ids()
         #expect(before.prefix(5) == ["wechat", "native", "scribe_vermilion", "scribe_pale", "scribe_blue"])
@@ -94,6 +96,13 @@ struct ThemeTilesTests {
         theme.candidateFont.pointSize = 40
         await pictures.draw(["a"], isDark: false) { _ in Appearance(light: theme, dark: nil) }
         #expect(pictures.picture(of: "a", isDark: false).image === first)
+        // Extremes that would leave nothing to see on a tile are not shown either.
+        (theme.borderWidth, theme.borderHeight, theme.alpha) = (8, 8, 1)
+        let small = ThemePictures.small(theme)
+        (theme.borderWidth, theme.borderHeight, theme.alpha, theme.cornerRadius) = (60, 60, 0.2, 100)
+        #expect(ThemePictures.small(theme).borderWidth == small.borderWidth && ThemePictures.small(theme).alpha == 1)
+        #expect(ThemePictures.small(theme).cornerRadius == 16)
+        theme = small
         theme.cornerRadius = 1
         await pictures.draw(["a"], isDark: false) { _ in Appearance(light: theme, dark: nil) }
         #expect(pictures.picture(of: "a", isDark: false).image !== first)

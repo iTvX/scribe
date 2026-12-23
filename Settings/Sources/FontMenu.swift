@@ -9,6 +9,9 @@ import SwiftUI
 struct FontChoice: Equatable, Sendable {
     var title: String
     var name: String
+    /// The PostScript name of the font that `name` finds, which many files
+    /// have instead.
+    var postScript: String?
 }
 
 /// What the menu of 候选字体 has besides 系统字体 and 其他….
@@ -28,7 +31,9 @@ struct FontMenu: Equatable, Sendable {
 
     func selection(for value: String) -> Selection {
         if value.isEmpty { return .system }
-        return (usual + others).contains { $0.name == value } ? .listed(value) : .written(value)
+        let fonts = usual + others
+        let font = fonts.first { $0.name == value } ?? fonts.first { $0.postScript == value }
+        return font.map { .listed($0.name) } ?? .written(value)
     }
 
     /// What to say about names that the candidate window passes over.
@@ -50,15 +55,20 @@ struct FontMenu: Equatable, Sendable {
     /// Takes a few tenths of a second: not for the main thread.
     static func installed() -> FontMenu {
         let families = (CTFontManagerCopyAvailableFontFamilyNames() as? [String]) ?? []
-        let usual = usualFonts.filter { font in families.contains(font.name) && isFound(font.name) }
+        let usual = usualFonts.compactMap { font in
+            families.contains(font.name) ? found(font.name).map { FontChoice(title: font.title, name: font.name, postScript: $0) } : nil
+        }
         let others = families.compactMap { family -> FontChoice? in
             guard !family.hasPrefix("."), !usual.contains(where: { $0.name == family }) else { return nil }
             let attributes = [kCTFontFamilyNameAttribute: family] as CFDictionary
             let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes(attributes), 13, nil)
             guard hasChinese(font) else { return nil }
             // The window looks fonts up by name; not every family name finds one.
-            guard let name = [family, CTFontCopyPostScriptName(font) as String].first(where: isFound) else { return nil }
-            return FontChoice(title: chineseName(of: font) ?? family, name: name)
+            for name in [family, CTFontCopyPostScriptName(font) as String] {
+                guard let postScript = found(name) else { continue }
+                return FontChoice(title: chineseName(of: font) ?? family, name: name, postScript: postScript)
+            }
+            return nil
         }
         return FontMenu(usual: usual, others: sorted(others))
     }
@@ -72,10 +82,10 @@ struct FontMenu: Equatable, Sendable {
         }
     }
 
-    /// Whether the name, written as it is, gives the candidate window this font.
-    private static func isFound(_ name: String) -> Bool {
+    /// The font that the name, written as it is, gives the candidate window.
+    private static func found(_ name: String) -> String? {
         let faces = FontFace.list(squirrel: name)
-        return faces.count == 1 && faces[0].name == name && CandidatePreview.findsFont(faces[0])
+        return faces.count == 1 && faces[0].name == name ? CandidatePreview.fontName(for: faces[0]) : nil
     }
 
     /// Simplified or traditional: fonts made for Japanese have some of both,
@@ -91,26 +101,16 @@ struct FontMenu: Equatable, Sendable {
     /// The font's own Chinese name, whatever language the Mac is in, as the
     /// page is Chinese: 宋体-简 for Songti SC.
     private static func chineseName(of font: CTFont) -> String? {
-        guard let table = CTFontCopyTable(font, CTFontTableTag(kCTFontTableName), []) as Data? else { return nil }
-        let bytes = [UInt8](table)
-        func number(_ offset: Int) -> Int {
-            offset + 1 < bytes.count ? Int(bytes[offset]) << 8 | Int(bytes[offset + 1]) : 0
-        }
-        // Windows records, in UTF-16: 16 is the family's name, 1 may name one
-        // weight of it. Simplified (China, Singapore) before traditional.
+        // 16 is the family's name, 1 may name one weight of it. Simplified
+        // (China, Singapore) before traditional.
         let languages = [0x804, 0x1004, 0x404, 0xC04, 0x1404]
-        var best: (rank: Int, name: String)?
-        for record in 0..<number(2) {
-            let start = 6 + record * 12
-            guard number(start) == 3, let language = languages.firstIndex(of: number(start + 4)),
-                  let kind = [16, 1].firstIndex(of: number(start + 6)) else { continue }
-            let (length, offset) = (number(start + 8), number(4) + number(start + 10))
-            let rank = language * 2 + kind
-            guard length > 0, offset + length <= bytes.count, best.map({ rank < $0.rank }) ?? true,
-                  let name = String(bytes: bytes[offset..<offset + length], encoding: .utf16BigEndian) else { continue }
-            best = (rank, name)
+        func rank(_ record: FontNameTable.Record) -> Int? {
+            guard record.platform == 3, let language = languages.firstIndex(of: record.language),
+                  let kind = [16, 1].firstIndex(of: record.kind) else { return nil }
+            return language * 2 + kind
         }
-        return best?.name
+        return FontNameTable(font).records.compactMap { record in rank(record).map { (rank: $0, name: record.name) } }
+            .min { $0.rank < $1.rank }?.name
     }
 }
 
@@ -135,21 +135,29 @@ struct FontRow: View {
     var model: LooksModel
     var field: LooksField
     var row: LooksRow
-    @State private var isTyping = false
+    @Environment(LooksFocus.self) private var focus: LooksFocus?
 
     var body: some View {
         let menu = InstalledFonts.shared.menu ?? FontMenu()
+        let selection = menu.selection(for: row.value)
         LooksRowFrame(model: model, field: field, row: row) {
             FontPopUp(
-                menu: menu, selection: menu.selection(for: row.value), isTyping: isTyping, label: field.title,
+                menu: menu, selection: selection, isTyping: row.isFieldOpen, label: field.title,
                 choose: { name in
-                    isTyping = false
-                    model.set(field.path, .scalar(name))
+                    // Another name for the same font is not written anew.
+                    if selection == (name.isEmpty ? .system : .listed(name)) {
+                        model.setFieldOpen(field.path, false)
+                    } else {
+                        model.set(field.path, .scalar(name))
+                    }
                 },
-                type: { isTyping = $0 })
+                type: { isTyping in
+                    model.setFieldOpen(field.path, isTyping)
+                    if isTyping { focus?.request(field.path, isOpening: true) }
+                })
                 .frame(width: LooksRowStyle.wideControl)
         } below: {
-            if isTyping {
+            if row.isFieldOpen {
                 HStack(spacing: 12) {
                     Text("字体的英文名，多个用逗号隔开").font(.caption).foregroundStyle(SettingsStyle.secondary)
                     Spacer(minLength: 0)
@@ -160,8 +168,6 @@ struct FontRow: View {
             if let warning = FontMenu.warning(for: row.value) { SettingsNotice(text: warning).font(.callout) }
         }
         .onAppear { InstalledFonts.shared.find() }
-        // Saved or taken back: the menu says it all again.
-        .onChange(of: model.hasEdits) { if !model.hasEdits { isTyping = false } }
     }
 }
 

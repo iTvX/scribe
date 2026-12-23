@@ -29,7 +29,7 @@ struct ThemeSection: View {
         let path = isDark ? LooksModel.darkThemePath : LooksModel.themePath
         let row = model.row(path)
         let selected = row.value
-        let tiles = ThemeTiles.all(model.themes, shipped: model.settings?.shippedThemeIDs ?? [], isDark: isDark, selected: selected)
+        let tiles = ThemeTiles.all(model.themes, shipped: model.settings?.shippedThemeIDs ?? [], isDark: isDark, missing: model.missingThemes[isDark])
         let columns = ThemeTiles.columns(in: column.width - 2 * SettingsCard<EmptyView>.margin)
         let key = Collapsed.Key(isDark: isDark, columns: columns, all: tiles.map(\.id))
         let ids = collapsed.flatMap { $0.key == key && $0.ids.contains(selected) ? $0.ids : nil }
@@ -38,7 +38,7 @@ struct ThemeSection: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("主题").font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                if model.row(LooksModel.themePath).isEdited || model.row(LooksModel.darkThemePath).isEdited { UnsavedDot() }
+                if model.isThemeEdited { UnsavedDot() }
                 Spacer(minLength: 12)
                 LooksRowButtons(model: model, path: path, title: isDark ? "深色主题" : "浅色主题", row: row, showsLock: false)
                 Picker("为哪种模式选主题", selection: $isDark) {
@@ -50,7 +50,7 @@ struct ThemeSection: View {
             if row.lockReason != nil {
                 SettingsHint(text: "当前方案「\(model.schemaName ?? model.schemaID ?? "")」指定了\(isDark ? "深色" : "浅色")模式的主题，在这里不能换", icon: "lock.fill")
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: ThemeTiles.spacing), count: columns), spacing: 14) {
+            TileGrid(columns: columns) {
                 ForEach(shown) { tile in
                     ThemeTileButton(
                         tile: tile, isSelected: tile.id == selected, isDark: isDark,
@@ -73,8 +73,8 @@ struct ThemeSection: View {
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
         ) { copy in
             Button("删除", role: .destructive) { model.deleteCopy(copy.id) }
-        } message: { _ in
-            Text("会改回原来的主题，保存后生效。")
+        } message: { copy in
+            Text(model.isSelected(copy.id) ? "会改回原来的主题，保存后生效。" : "现在用的主题不变，保存后生效。")
         }
     }
 
@@ -126,12 +126,40 @@ struct ThemeSection: View {
             guard !Task.isCancelled else { return }
             await model.updateThumbnails()
         }
-        let light = model.lightThemeID
-        let hasDark = model.themes.first { $0.id == light }?.hasDark == true
+        let following = ids.contains(ThemeTile.followID) ? await model.followingLook() : nil
         await model.themePictures.draw(ids, isDark: isDark) { [model] id in
-            guard id == ThemeTile.followID else { return model.thumbnails[id] }
-            // Dark mode shows the light theme, or its own dark palette.
-            return model.thumbnails[light].map { Appearance(light: $0.light, dark: hasDark ? $0.dark : nil) }
+            id == ThemeTile.followID ? following : model.thumbnails[id]
+        }
+    }
+}
+
+/// Rows of tiles of the same size. SwiftUI's lazy grid is at times higher than
+/// its rows after one is gone, which would move the settings below it.
+private struct TileGrid: Layout {
+    static let rowSpacing: CGFloat = 14
+
+    var columns: Int
+
+    private func tile(in width: CGFloat, _ subviews: Subviews) -> CGSize {
+        let width = max(0, (width - CGFloat(columns - 1) * ThemeTiles.spacing) / CGFloat(columns))
+        return CGSize(width: width, height: subviews.first?.sizeThatFits(.init(width: width, height: nil)).height ?? 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let rows = CGFloat((subviews.count + columns - 1) / columns)
+        return CGSize(width: width, height: max(0, rows * (tile(in: width, subviews).height + Self.rowSpacing) - Self.rowSpacing))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let tile = tile(in: bounds.width, subviews)
+        for (index, subview) in subviews.enumerated() {
+            let (row, column) = index.quotientAndRemainder(dividingBy: columns)
+            subview.place(
+                at: CGPoint(
+                    x: bounds.minX + CGFloat(column) * (tile.width + ThemeTiles.spacing),
+                    y: bounds.minY + CGFloat(row) * (tile.height + Self.rowSpacing)),
+                proposal: ProposedViewSize(tile))
         }
     }
 }
@@ -192,6 +220,8 @@ private struct ThemeTilePicture: View {
                 Image(nsImage: image).resizable()
                     .frame(width: image.size.width * scale, height: image.size.height * scale)
                     .shadow(color: .black.opacity(isDark ? 0.35 : 0.15), radius: 4, y: 1.5)
+                    // Dimmed as one, or the shadow would show through the window.
+                    .compositingGroup()
                     .frame(width: stage.size.width, height: stage.size.height)
             }
         }

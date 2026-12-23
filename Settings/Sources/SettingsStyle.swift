@@ -129,12 +129,25 @@ struct SettingsHeader: View {
 }
 
 struct SettingsScroll<Content: View>: View {
+    /// Between the header and what comes first on a page.
+    static var top: CGFloat { 2 }
+    static var spacing: CGFloat { 16 }
+
+    /// Something is pinned above: the cards keep their distance from it, and
+    /// fade out there instead of being cut off in the middle of the page.
+    var isBelowPinned = false
     @ViewBuilder var content: () -> Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16, content: content)
+            VStack(alignment: .leading, spacing: Self.spacing, content: content)
                 .inSettingsColumn()
-                .padding(.top, 2).padding(.bottom, 24)
+                .padding(.top, isBelowPinned ? Self.spacing : Self.top).padding(.bottom, 24)
+        }
+        .overlay(alignment: .top) {
+            if isBelowPinned {
+                LinearGradient(colors: [SettingsStyle.canvas, SettingsStyle.canvas.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.spacing).inSettingsColumn().allowsHitTesting(false)
+            }
         }
     }
 }

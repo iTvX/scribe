@@ -8,17 +8,24 @@ enum LooksRowStyle {
     static let fieldBorder: CGFloat = 1
 }
 
-/// Which field to put the insertion point in, after a save that it kept from
-/// happening.
+/// Which field to put the insertion point in: one that kept a save from
+/// happening, or that a menu has just opened.
 @MainActor @Observable
 final class LooksFocus {
     private(set) var path: String?
     /// So that the same field can be asked for twice.
     private(set) var turn = 0
+    /// Whether the field is right below the pointer: the page moves only as
+    /// far as it takes to see all of it.
+    private(set) var isOpening = false
 
-    func request(_ path: String) {
-        self.path = path
-        turn += 1
+    /// Once the views have the field, in case this is what made it.
+    func request(_ path: String, isOpening: Bool = false) {
+        Task {
+            self.path = path
+            self.isOpening = isOpening
+            turn += 1
+        }
     }
 }
 
@@ -189,8 +196,7 @@ struct TypedField: View {
 
     var body: some View {
         TextField(field.title, text: Binding(
-            get: { row.text },
-            set: { if $0 != model.row(field.path).text { model.setField(field.path, text: $0) } }), prompt: Text(verbatim: prompt))
+            get: { row.text }, set: write), prompt: Text(verbatim: prompt))
             .textFieldStyle(.roundedBorder).labelsHidden().focused($isFocused)
             .overlay {
                 if row.problem != nil { RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 1.5) }
@@ -198,11 +204,19 @@ struct TypedField: View {
             .accessibilityLabel(field.title)
             .onChange(of: focus?.turn) { if focus?.path == field.path { isFocused = true } }
     }
+
+    private func write(_ text: String) {
+        let row = model.row(field.path)
+        // SwiftUI writes a focused field's text once more while it takes the
+        // field away, which would undo the choice that closed it.
+        let isGone = (field.kind == .fonts || field.kind == .candidateFormat) && !row.isFieldOpen
+        if !isGone, text != row.text { model.setField(field.path, text: text) }
+    }
 }
 
 struct AlphaRow: View {
     /// A window nobody can see is no choice; a value below this from the file stays.
-    static let range = 0.2...1.0
+    nonisolated static let range = 0.2...1.0
 
     var model: LooksModel
     var field: LooksField

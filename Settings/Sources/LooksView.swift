@@ -26,9 +26,9 @@ struct LooksView: View {
                 VStack(spacing: 0) {
                     LooksPinned(model: model, isDark: isDark, layout: layout, isHeld: isPointerOverSettings)
                     ScrollViewReader { scroll in
-                        SettingsScroll {
+                        SettingsScroll(isBelowPinned: true) {
                             if !settings.diagnostics.isEmpty { DiagnosticsCard(diagnostics: settings.diagnostics) }
-                            ThemeSection(model: model, isDark: isDark).background(PinnedScroll(layout: layout))
+                            ThemeSection(model: model, isDark: isDark).background(PinnedScroll(model: model, layout: layout))
                             WindowSection(model: model)
                             if showsLowerCards {
                                 TextSection(model: model)
@@ -41,7 +41,7 @@ struct LooksView: View {
                         .onHover { isPointerOverSettings = $0 }
                         .onChange(of: focus.turn) {
                             guard let path = focus.path else { return }
-                            withAnimation { scroll.scrollTo(path, anchor: .center) }
+                            withAnimation { scroll.scrollTo(path, anchor: focus.isOpening ? nil : .center) }
                         }
                     }
                 }
@@ -80,8 +80,7 @@ struct LooksView: View {
         model.save()
         guard let field = model.invalidFields.first else { return }
         if model.invalidFields.contains(where: SizeSection.fields.contains) { showsDetails = true }
-        // Once the section is open there is something to scroll to.
-        Task { focus.request(field.path) }
+        focus.request(field.path)
     }
 }
 

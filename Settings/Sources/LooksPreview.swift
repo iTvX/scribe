@@ -22,35 +22,34 @@ struct LooksPinned: View {
 
     var body: some View {
         if let appearance = model.preview {
-            let isSideBySide = PreviewSizing.isSideBySide(column.width)
-            let modes = isSideBySide ? [false, true] : [isDark]
+            let sizing = PreviewSizing(width: column.width, pageHeight: column.pageHeight)
+            let modes = sizing.isSideBySide ? [false, true] : [isDark]
             // Both looks count in either layout, so switching the mode moves nothing.
-            let contents = [false, true].map { drawings.drawing(of: appearance, isDark: $0, displayScale: displayScale).size }
+            let looks = drawings.drawings(of: appearance, in: sizing, displayScale: displayScale)
             let stage = min(
-                PreviewSizing.tallest(pageHeight: column.pageHeight),
-                layout.height(.stage, wanted: PreviewSizing.height(showing: contents, pageHeight: column.pageHeight), isHeld: isHeld))
+                sizing.tallest,
+                layout.height(.stage, wanted: sizing.height(showing: [looks.light.size, looks.dark.size]), isHeld: isHeld))
             let notice = layout.height(.notice, wanted: model.copyNotice == nil ? 0 : 44, isHeld: isHeld)
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     ForEach(modes, id: \.self) { mode in
                         PreviewStage(
-                            drawings: drawings, appearance: appearance, isDark: mode,
-                            size: CGSize(width: column.width / CGFloat(modes.count), height: stage),
-                            showsMode: isSideBySide)
+                            drawings: drawings, appearance: appearance, drawing: mode ? looks.dark : looks.light, isDark: mode,
+                            sizing: sizing, height: stage)
                     }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isImage)
                 .accessibilityLabel(description(of: appearance, modes: modes))
                 .overlay(alignment: .topTrailing) {
-                    if !isSideBySide { modeSwitch }
+                    if !sizing.isSideBySide { modeSwitch }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(SettingsStyle.line, lineWidth: 1))
                 CopyNotice(model: model).frame(height: notice)
             }
             .inSettingsColumn()
-            .padding(.bottom, 14)
+            .padding(.top, SettingsScroll<EmptyView>.top)
             .background(PinnedHeight(height: stage + notice, layout: layout))
         }
     }
@@ -98,9 +97,10 @@ private struct CopyNotice: View {
 private struct PreviewStage: View {
     var drawings: PreviewDrawings
     var appearance: Appearance
+    var drawing: PreviewDrawings.Drawing
     var isDark: Bool
-    var size: CGSize
-    var showsMode: Bool
+    var sizing: PreviewSizing
+    var height: CGFloat
     /// Counts the changes of 状态提示, each of which shows examples for a moment.
     @State private var statusTurn = 0
     @State private var showsStatus = false
@@ -108,32 +108,32 @@ private struct PreviewStage: View {
 
     var body: some View {
         let theme = appearance.theme(isDark: isDark)
-        let drawing = drawings.drawing(of: appearance, isDark: isDark, displayScale: displayScale)
         let statuses = showsStatus ? drawings.statuses(of: appearance, isDark: isDark, displayScale: displayScale) : []
-        let content = drawing.size
-        let scale = PreviewSizing.scale(of: content, in: size)
+        let content = statuses.isEmpty ? drawing.size : CGSize(
+            width: statuses.map(\.size.width).reduce(0, +) + CGFloat(statuses.count - 1) * PreviewDrawings.statusGap,
+            height: statuses.map(\.size.height).max() ?? 0)
+        let placement = sizing.placement(of: content, height: height)
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: isDark ? Self.darkScreen : Self.lightScreen, startPoint: .topLeading, endPoint: .bottomTrailing)
-            if statuses.isEmpty {
-                composition(drawing, of: theme)
-                    .frame(width: content.width, height: content.height, alignment: .topLeading)
-                    .scaleEffect(scale, anchor: .topLeading)
-                    // Whole points, or the drawing would be blurred.
-                    .offset(x: ((size.width - content.width * scale) / 2).rounded(.down),
-                            y: ((size.height - content.height * scale) / 2).rounded(.down))
-            } else {
-                HStack(spacing: 14) {
-                    ForEach(statuses.indices, id: \.self) { window(statuses[$0]) }
+            Group {
+                if statuses.isEmpty {
+                    composition(drawing, of: theme)
+                } else {
+                    HStack(spacing: PreviewDrawings.statusGap) {
+                        ForEach(statuses.indices, id: \.self) { window(statuses[$0]) }
+                    }
                 }
-                .frame(width: size.width, height: size.height)
             }
+            .frame(width: content.width, height: content.height, alignment: .topLeading)
+            .scaleEffect(placement.scale, anchor: .topLeading)
+            .offset(x: placement.origin.x, y: placement.origin.y)
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .frame(width: sizing.width, height: height, alignment: .topLeading)
         .overlay(alignment: .bottomLeading) {
-            if showsMode { Text(isDark ? "深色" : "浅色").padding(.horizontal, 12).padding(.vertical, 9) }
+            if sizing.isSideBySide { Text(isDark ? "深色" : "浅色").padding(.horizontal, 12).padding(.vertical, 9) }
         }
         .overlay(alignment: .bottomTrailing) {
-            if let note = PreviewSizing.note(scale: scale) { Text(note).padding(.horizontal, 12).padding(.vertical, 9) }
+            if let note = PreviewSizing.note(scale: placement.scale) { Text(note).padding(.horizontal, 12).padding(.vertical, 9) }
         }
         .font(.system(size: 11))
         .foregroundStyle((isDark ? Color.white : .black).opacity(0.65))
@@ -184,9 +184,10 @@ private struct PreviewStage: View {
     }
 
     // Calm, with some colour, so a translucent window can be told from an
-    // opaque one.
+    // opaque one. The dark one is light enough for the paging arrows, which
+    // are as dark as the window.
     private static let lightScreen = [Color(red: 0.90, green: 0.93, blue: 0.97), Color(red: 0.97, green: 0.93, blue: 0.90)]
-    private static let darkScreen = [Color(red: 0.13, green: 0.15, blue: 0.20), Color(red: 0.20, green: 0.17, blue: 0.24)]
+    private static let darkScreen = [Color(red: 0.20, green: 0.23, blue: 0.30), Color(red: 0.28, green: 0.25, blue: 0.33)]
 }
 
 /// The preview's pictures, drawn again only when a look changes. Their sizes
@@ -205,11 +206,13 @@ final class PreviewDrawings {
     static let inlineSize: CGFloat = 15
     static let inlineHeight: CGFloat = 20
     static let inlineGap: CGFloat = 6
+    static let statusGap: CGFloat = 14
 
     private struct Look: Equatable {
         var theme: Theme
         var isDark: Bool
         var displayScale: CGFloat
+        var candidates = PreviewSample.candidates
 
         @MainActor init(_ appearance: Appearance, isDark: Bool, displayScale: CGFloat) {
             theme = appearance.theme(isDark: isDark)
@@ -218,35 +221,64 @@ final class PreviewDrawings {
         }
     }
 
+    private var chosen: (looks: [Look], sizing: PreviewSizing, candidates: Int)?
     private var drawn: [Bool: (look: Look, drawing: Drawing)] = [:]
     private var drawnStatuses: [Bool: (look: Look, images: [NSImage])] = [:]
 
-    func drawing(of appearance: Appearance, isDark: Bool, displayScale: CGFloat) -> Drawing {
-        let look = Look(appearance, isDark: isDark, displayScale: displayScale)
-        if let last = drawn[isDark], last.look == look { return last.drawing }
-        let sample = PreviewSample(look.theme)
-        let snapshot = CandidateSnapshot(
-            entries: [
-                .init(label: "1", text: "你好"), .init(label: "2", text: "你", comment: "nǐ"),
-                .init(label: "3", text: "拟好"), .init(label: "4", text: "呢好"),
-            ],
-            isLastPage: false,
-            preedit: sample.preedit.map { Preedit(text: $0, selectedRange: 0..<$0.utf8.count, caret: $0.utf8.count) })
-        let image = CandidatePreview.render(snapshot, theme: look.theme, isDark: look.isDark, scale: displayScale)
-        var size = image?.size ?? .zero
-        if let inline = sample.inline {
-            let text = NSAttributedString(string: Self.committed + inline, attributes: [.font: NSFont.systemFont(ofSize: Self.inlineSize)])
-            let width = (text.size().width + 4).rounded(.up)
-            let strip = CandidatePreview.pagingStrip(of: look.theme)
-            if look.theme.orientation == .vertical {
-                size = CGSize(width: size.width + Self.inlineGap + width, height: max(size.height, strip + Self.inlineHeight))
-            } else {
-                size = CGSize(width: max(size.width, strip + width), height: Self.inlineHeight + Self.inlineGap + size.height)
-            }
+    /// Both modes, with as many candidates as fit in their real size: in a
+    /// large font two of them say more than four that are drawn smaller.
+    func drawings(of appearance: Appearance, in sizing: PreviewSizing, displayScale: CGFloat) -> (light: Drawing, dark: Drawing) {
+        var looks = [false, true].map { Look(appearance, isDark: $0, displayScale: displayScale) }
+        let candidates: Int
+        if let chosen, chosen.looks == looks, chosen.sizing == sizing {
+            candidates = chosen.candidates
+        } else {
+            candidates = (PreviewSample.fewestCandidates...PreviewSample.candidates).reversed().first { count in
+                looks.allSatisfy { sizing.fits(size(of: $0, candidates: count)) }
+            } ?? PreviewSample.fewestCandidates
+            chosen = (looks, sizing, candidates)
         }
-        let drawing = Drawing(image: image, inline: sample.inline, size: size)
-        drawn[isDark] = (look, drawing)
+        for index in looks.indices { looks[index].candidates = candidates }
+        return (drawing(of: looks[0], for: false), drawing(of: looks[1], for: true))
+    }
+
+    private func drawing(of look: Look, for mode: Bool) -> Drawing {
+        if let last = drawn[mode], last.look == look { return last.drawing }
+        let snapshot = Self.snapshot(PreviewSample(look.theme), candidates: look.candidates)
+        let image = CandidatePreview.render(snapshot, theme: look.theme, isDark: look.isDark, scale: look.displayScale)
+        let drawing = Drawing(image: image, inline: PreviewSample(look.theme).inline, size: Self.size(of: image?.size ?? .zero, in: look.theme))
+        drawn[mode] = (look, drawing)
         return drawing
+    }
+
+    private func size(of look: Look, candidates: Int) -> CGSize {
+        let snapshot = Self.snapshot(PreviewSample(look.theme), candidates: candidates)
+        return Self.size(of: CandidatePreview.size(of: snapshot, theme: look.theme, scale: look.displayScale) ?? .zero, in: look.theme)
+    }
+
+    static func snapshot(_ sample: PreviewSample, candidates: Int) -> CandidateSnapshot {
+        let entries: [CandidateSnapshot.Entry] = [
+            .init(label: "1", text: "你好"), .init(label: "2", text: "你", comment: "nǐ"),
+            .init(label: "3", text: "拟好"), .init(label: "4", text: "呢好"),
+        ]
+        return CandidateSnapshot(
+            entries: Array(entries.prefix(candidates)), isLastPage: false,
+            preedit: sample.preedit.map { code in
+                let caret = code.utf16.count - 1
+                return Preedit(text: code, selectedRange: 0..<caret, caret: caret)
+            })
+    }
+
+    /// The window's size with that of the text field's text beside it.
+    private static func size(of window: CGSize, in theme: Theme) -> CGSize {
+        guard let inline = PreviewSample(theme).inline else { return window }
+        let text = NSAttributedString(string: committed + inline, attributes: [.font: NSFont.systemFont(ofSize: inlineSize)])
+        let width = (text.size().width + 4).rounded(.up)
+        let strip = CandidatePreview.pagingStrip(of: theme)
+        if theme.orientation == .vertical {
+            return CGSize(width: window.width + inlineGap + width, height: max(window.height, strip + inlineHeight))
+        }
+        return CGSize(width: max(window.width, strip + width), height: inlineHeight + inlineGap + window.height)
     }
 
     func statuses(of appearance: Appearance, isDark: Bool, displayScale: CGFloat) -> [NSImage] {

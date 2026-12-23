@@ -14,9 +14,11 @@ enum FormatMenu {
         Preset(title: "你好", template: "[candidate] [comment]"),
     ]
 
-    /// Nil for a format of the user's own.
+    /// Nil for a format of the user's own. Many files have no-break spaces in
+    /// theirs, which look the same here; they are not written anew.
     static func preset(for value: String) -> Preset? {
-        presets.first { CandidateFormat($0.template) == CandidateFormat(value) }
+        let format = CandidateFormat(value.replacing("\u{00A0}", with: " "))
+        return presets.first { CandidateFormat($0.template) == format }
     }
 }
 
@@ -27,18 +29,22 @@ struct FormatRow: View {
     var model: LooksModel
     var field: LooksField
     var row: LooksRow
-    /// 自定义 was chosen while a ready-made format is still in effect.
-    @State private var isCustom = false
+    @Environment(LooksFocus.self) private var focus: LooksFocus?
 
     var body: some View {
-        let preset = row.problem == nil ? FormatMenu.preset(for: row.value) : nil
-        let showsField = isCustom || preset == nil
+        let preset = FormatMenu.preset(for: row.value)
         LooksRowFrame(model: model, field: field, row: row) {
             Picker(field.title, selection: Binding(
-                get: { showsField ? Self.customTag : preset?.template ?? Self.customTag },
+                get: { row.isFieldOpen ? Self.customTag : preset?.template ?? Self.customTag },
                 set: { choice in
-                    isCustom = choice == Self.customTag
-                    if !isCustom { model.set(field.path, .scalar(choice)) }
+                    if choice == Self.customTag {
+                        model.setFieldOpen(field.path, true)
+                        focus?.request(field.path, isOpening: true)
+                    } else if choice == preset?.template {
+                        model.setFieldOpen(field.path, false)
+                    } else {
+                        model.set(field.path, .scalar(choice))
+                    }
                 })
             ) {
                 ForEach(FormatMenu.presets, id: \.template) { Text(verbatim: $0.title).tag($0.template) }
@@ -47,7 +53,7 @@ struct FormatRow: View {
             }
             .labelsHidden().fixedSize()
         } below: {
-            if showsField {
+            if row.isFieldOpen {
                 HStack(spacing: 12) {
                     Text("[label] 是序号，[candidate] 是候选字，[comment] 是注释")
                         .font(.caption).foregroundStyle(SettingsStyle.secondary).lineLimit(1).truncationMode(.tail)
@@ -57,7 +63,5 @@ struct FormatRow: View {
                 }
             }
         }
-        // Saved or taken back: a ready-made format is one again.
-        .onChange(of: model.hasEdits) { if !model.hasEdits { isCustom = false } }
     }
 }

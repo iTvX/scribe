@@ -6,14 +6,16 @@ struct LooksMenusTests {
     // MARK: - 候选字体
 
     private let menu = FontMenu(
-        usual: [FontChoice(title: "苹方", name: "PingFang SC")], others: [FontChoice(title: "霞鹜文楷", name: "LXGW WenKai")])
+        usual: [FontChoice(title: "苹方", name: "PingFang SC", postScript: "PingFangSC-Regular")], others: [FontChoice(title: "霞鹜文楷", name: "LXGW WenKai")])
 
     @Test func theMenuShowsWhatIsWritten() {
         #expect(menu.selection(for: "") == .system)
         #expect(menu.selection(for: "PingFang SC") == .listed("PingFang SC"))
         #expect(menu.selection(for: "LXGW WenKai") == .listed("LXGW WenKai"))
         #expect(menu.selection(for: "PingFang SC,Avenir") == .written("PingFang SC,Avenir"))
-        #expect(menu.selection(for: "PingFangSC-Regular") == .written("PingFangSC-Regular"))
+        // The same font by its other name, but not another weight of it.
+        #expect(menu.selection(for: "PingFangSC-Regular") == .listed("PingFang SC"))
+        #expect(menu.selection(for: "PingFangSC-Semibold") == .written("PingFangSC-Semibold"))
         // Before the installed fonts are known, a name is shown as it is.
         #expect(FontMenu().selection(for: "PingFang SC") == .written("PingFang SC"))
     }
@@ -33,6 +35,9 @@ struct LooksMenusTests {
         let names = (menu.usual + menu.others).map(\.name)
         #expect(Set(names).count == names.count)
         for name in names { #expect(FontMenu.warning(for: name) == nil) }
+        for (name, title) in [("PingFangSC-Regular", "PingFang SC"), ("STSongti-SC-Regular", "Songti SC"), ("STKaitiSC-Regular", "Kaiti SC")] {
+            #expect(menu.selection(for: name) == .listed(title))
+        }
         #expect(!menu.others.contains { $0.name == "Avenir" || $0.name.hasPrefix(".") || $0.title.isEmpty })
     }
 
@@ -75,6 +80,8 @@ struct LooksMenusTests {
         #expect(FormatMenu.preset(for: "[candidate] [comment]")?.title == "你好")
         // Squirrel's older way of writing the same.
         #expect(FormatMenu.preset(for: "%c. %@")?.title == "1. 你好")
+        // With no-break spaces, as many files have it.
+        #expect(FormatMenu.preset(for: "[label].\u{00A0}[candidate]\u{00A0}[comment]")?.title == "1. 你好")
         #expect(FormatMenu.preset(for: "[label]、[candidate]") == nil)
         #expect(FormatMenu.preset(for: "") == nil)
     }
@@ -113,5 +120,10 @@ struct LooksMenusTests {
         #expect(WindowSection.translucencyHint(Appearance(light: opaque, dark: clear)) == nil)
         opaque.translucency = false
         #expect(WindowSection.translucencyHint(Appearance(light: opaque, dark: nil)) == nil)
+    }
+
+    @Test func theSliderEndsWhereTheWindowCanStillBeSeen() {
+        #expect(AlphaRow.range == 0.2...1)
+        #expect(0.05.clamped(to: AlphaRow.range) == 0.2)
     }
 }
