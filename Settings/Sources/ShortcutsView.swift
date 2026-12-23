@@ -48,7 +48,8 @@ struct ShortcutsView: View {
                         Button {
                             model.removeHotkey(name)
                         } label: {
-                            Image(systemName: "minus.circle")
+                            // A colour of its own does not dim by itself.
+                            Image(systemName: "minus.circle").opacity(editable && model.hotkeys.count > 1 ? 1 : 0.4)
                         }
                         .buttonStyle(.borderless).foregroundStyle(SettingsStyle.secondary)
                         .accessibilityLabel("移除快捷键 \(KeySymbols.display(name))")

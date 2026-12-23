@@ -59,6 +59,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(SettingsStyle.canvas)
+            .accessibilityElement(children: .contain).accessibilityLabel(session.selection.title)
             // An import that starts by itself may begin on another page.
             .disabled(importModel.isReplacingConfiguration && session.selection != .importing)
         }
@@ -116,6 +117,7 @@ struct SettingsView: View {
         }
         .frame(width: 188).frame(maxHeight: .infinity)
         .background(.regularMaterial)
+        .accessibilityElement(children: .contain).accessibilityLabel("设置的页面")
     }
 
     private func hasEdits(_ page: SettingsPage) -> Bool {

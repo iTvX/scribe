@@ -69,6 +69,8 @@ struct SaveBar: View {
             Spacer(minLength: 12)
             Group {
                 if case .readOnly = message {
+                    // Edits from before the file broke: reading it again keeps them.
+                    if hasEdits { Button("撤销修改", action: revert) }
                     ReadOnlyButtons(file: readOnlyFile, reload: reload)
                 } else {
                     Button("撤销修改", action: revert)
@@ -129,12 +131,17 @@ struct LoadErrorView: View {
     var reload: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("读不到设置", systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(verbatim: message).foregroundStyle(SettingsStyle.secondary).textSelection(.enabled)
-        } actions: {
-            HStack(spacing: 10) { ReadOnlyButtons(file: file, reload: reload) }
+        VStack(spacing: 0) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 32)).foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text("读不到设置").font(.system(size: 17, weight: .semibold)).padding(.top, 12)
+                .accessibilityAddTraits(.isHeader)
+            Text(verbatim: message).multilineTextAlignment(.center).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 440).padding(.top, 6)
+            HStack(spacing: 10) { ReadOnlyButtons(file: file, reload: reload) }.controlSize(.large).padding(.top, 18)
         }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

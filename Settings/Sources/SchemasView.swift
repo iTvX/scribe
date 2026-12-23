@@ -17,7 +17,7 @@ struct SchemasView: View {
                     SettingsCard(title: "常用方案", subtitle: "第一项为默认方案。拖动手柄调整顺序。") {
                         VStack(spacing: 0) {
                             ForEach(Array(model.schemaItems.enumerated()), id: \.element.id) { index, item in
-                                if index > 0 { Divider().padding(.leading, 32) }
+                                if index > 0 { Divider().padding(.leading, 30) }
                                 row(item, index: index)
                                     .draggable(item.id.uuidString)
                                     .dropDestination(for: String.self) { ids, _ in
@@ -81,6 +81,7 @@ struct SchemasView: View {
     private func row(_ item: DefaultsModel.SchemaItem, index: Int) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(SettingsStyle.secondary)
+                .opacity(editable ? 1 : 0.4)
                 .frame(width: 18).accessibilityLabel("拖动调整方案顺序")
             Text(model.name(ofSchema: item.schemaID)).font(.system(size: 13, weight: .medium))
                 .help(item.schemaID)
