@@ -13,7 +13,7 @@ macOS 的按键事件如何变成 Rime 的按键，按鼠须管的行为实现�
 
 ## 修饰键
 
-- Shift、Control、Option、Command 的按下和松开都送给 Rime（单按 Shift 切换中英由 Rime 的 ascii_composer 决定），同时总是交给应用，保持应用里的修饰键状态正确；修饰键状态没有变化的事件直接吃掉。
+- Shift、Control、Option、Command 的按下和松开都送给 Rime（单按 Shift 切换中英由 Rime 的 ascii_composer 决定），同时总是交给应用，保持应用里的修饰键状态正确。修饰键状态没有变化的事件不送给 Rime，但也交给应用：iPhone 镜像会把 Command 的按下和松开各发两遍，两遍都要收到，少一遍 Command+V 就变成打出一个 v（[squirrel#1137](https://github.com/rime/squirrel/issues/1137)，鼠须管会吃掉第二遍）。
 - 一个事件里同时有松开和按下时，先送松开。按下带新的修饰键状态；松开带松开后的状态加 Release。
 - Caps Lock 变化最先送，带切换之前的锁定状态，这是 Rime 期望的。
 - 远程桌面工具发来的修饰键事件可能没有键码，按状态的变化推断是哪个键（Caps Lock、Shift、Control、Option、Command 依次）。

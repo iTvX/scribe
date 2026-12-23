@@ -186,8 +186,10 @@ final class InputAdapter {
     }
 
     /// Returns whether the key was consumed. Command shortcuts and modifier
-    /// changes always reach the client, so its idea of the held modifiers
-    /// stays right; an event that changes no modifier is consumed.
+    /// events always reach the client, so its idea of the held modifiers
+    /// stays right. That includes an event that changes no modifier, which
+    /// Rime does not hear of: iPhone Mirroring gets each Command event twice,
+    /// and types a letter instead of a shortcut unless both reach it.
     func handle(_ input: KeyInput, client: TextClient) -> Bool {
         self.client = client
         beforeInput?()
@@ -205,7 +207,7 @@ final class InputAdapter {
             apply(result.actions, to: client)
             return result.handled
         case .flagsChanged:
-            guard input.flags != modifiers else { return true }
+            guard input.flags != modifiers else { return false }
             for key in MacKeyTranslator.flagsChanged(keyCode: input.keyCode, from: modifiers, to: input.flags) {
                 apply(session.handle(key).actions, to: client)
             }

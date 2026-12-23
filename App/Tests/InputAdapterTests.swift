@@ -148,10 +148,23 @@ final class CallLog: TextClient, CandidatePresenting {
         #expect(log.calls.isEmpty)
     }
 
-    @Test func unchangedModifiersAreConsumed() {
-        _ = adapter.handle(input(flags(.shift, code: 56)), client: log)
-        #expect(adapter.handle(input(flags(.shift, code: 56)), client: log))
-        #expect(engine.processedKeys.count == 1)
+    /// iPhone Mirroring gets each Command event twice, and types a "v"
+    /// instead of pasting unless both reach it.
+    @Test func unchangedModifiersReachOnlyTheClient() {
+        for held in [NSEvent.ModifierFlags.command, .command, [], []] {
+            #expect(!adapter.handle(input(flags(held, code: 55)), client: log))
+        }
+        // Fn, which Rime does not know.
+        #expect(!adapter.handle(input(flags(.function, code: 63)), client: log))
+        // The second Shift key.
+        #expect(!adapter.handle(input(flags(.shift, code: 56)), client: log))
+        #expect(!adapter.handle(input(flags(.shift, code: 60)), client: log))
+        #expect(engine.processedKeys == [
+            KeyEvent(Keysym.superL, modifiers: .super),
+            KeyEvent(Keysym.superL, modifiers: .release),
+            KeyEvent(Keysym.shiftL, modifiers: .shift),
+        ])
+        #expect(log.calls.isEmpty)
     }
 
     /// Activation brings no modifier event, so the Caps Lock state comes
