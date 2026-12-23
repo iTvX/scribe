@@ -18,9 +18,25 @@ struct SaveBar: View {
     var revert: () -> Void
     var save: () -> Void
 
+    enum Message: Equatable {
+        case outcome(SaveStatus)
+        case readOnly(String)
+        case unsaved
+        case idle
+    }
+
+    /// 已保存 is about the last save, so it gives way to newer edits; an error
+    /// stays until the next save.
+    var message: Message {
+        if let status, status.isError || !hasEdits { return .outcome(status) }
+        if let readOnlyReason { return .readOnly(readOnlyReason) }
+        return hasEdits ? .unsaved : .idle
+    }
+
     var body: some View {
         HStack(spacing: 12) {
-            if let status {
+            switch message {
+            case .outcome(let status):
                 Label(status.message, systemImage: status.isError ? "exclamationmark.triangle.fill" : "checkmark.circle")
                     .foregroundStyle(status.isError ? .red : .secondary)
                     .textSelection(.enabled)
@@ -29,13 +45,13 @@ struct SaveBar: View {
                         NSWorkspace.shared.activateFileViewerSelecting([file])
                     }
                 }
-            } else if let readOnlyReason {
-                Label(readOnlyReason, systemImage: "lock")
+            case .readOnly(let reason):
+                Label(reason, systemImage: "lock")
                     .foregroundStyle(.secondary)
-            } else if hasEdits {
+            case .unsaved:
                 Label("有未保存的修改", systemImage: "circle.fill")
                     .font(.callout).foregroundStyle(SettingsStyle.accent)
-            } else {
+            case .idle:
                 Text("修改后保存生效").font(.callout).foregroundStyle(.tertiary)
             }
             Spacer(minLength: 12)
