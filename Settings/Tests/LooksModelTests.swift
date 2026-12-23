@@ -177,6 +177,34 @@ struct LooksModelTests {
         #expect(try !fixture.text("scribe.custom.yaml").contains("scribe_personal"))
     }
 
+    /// A later edit of a saved copy was an entry of its own in 0.2.8.
+    @Test func singleValuesThatOlderVersionsAddedToACopyBecomePartOfIt() throws {
+        let file = LooksFixture.repository.appending(path: "Tests/Fixtures/config/settings-0.2.8/scribe.custom.yaml")
+        let entries = ["light", "dark"].map { "  themes/scribe_personal_\($0)/style/font/size: 32\n" }.joined()
+        let fixture = try LooksFixture(files: ["scribe.custom.yaml": String(contentsOf: file, encoding: .utf8) + entries])
+        let model = fixture.model()
+        #expect(model.row(Self.size).value == "32")
+        model.set("appearance/corner_radius", "9")
+        model.save()
+        // Nothing the user wrote was merged, so the status has nothing to say about it.
+        #expect(model.status?.message == "已保存（测试目录，没有通知中书）")
+        #expect(try !fixture.text("scribe.custom.yaml").contains("style/font/size"))
+        let reloaded = fixture.model()
+        #expect(reloaded.preview == model.preview)
+        #expect(reloaded.row(Self.size).value == "32")
+        #expect(reloaded.row("appearance/corner_radius").value == "9")
+        reloaded.reset(Self.size)
+        #expect(reloaded.row(Self.size).value == "16")
+        // Deleting one that still has such an entry takes the entry along.
+        let other = try LooksFixture(files: ["scribe.custom.yaml": String(contentsOf: file, encoding: .utf8) + entries])
+        let next = other.model()
+        for id in ["scribe_personal_dark", "scribe_personal_light"] { next.deleteCopy(id) }
+        next.save()
+        #expect(next.status?.isError == false)
+        #expect(try !other.text("scribe.custom.yaml").contains("scribe_personal"))
+        #expect(other.model().row(Self.size).value == "16")
+    }
+
     @Test func triedCopiesAreLeftOutAndTheStatusSaysSo() throws {
         let fixture = try LooksFixture(.maxSquirrel)
         let model = fixture.model()
