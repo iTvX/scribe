@@ -147,6 +147,15 @@ struct LooksModelTests {
         model.set(Self.size, "31")
         #expect(model.status?.isError == true)
         #expect(model.row(Self.size).value == "31")
+        // The error says to reload with 撤销修改, also once nothing is left to undo.
+        model.reset(Self.size)
+        #expect(!model.hasEdits)
+        #expect(model.status?.message.contains("撤销修改") == true)
+        let bar = SaveBar(status: model.status, readOnlyReason: model.readOnlyReason, hasEdits: model.hasEdits, revert: model.revert, save: model.save)
+        #expect(bar.canRevert)
+        bar.revert()
+        #expect(model.status == nil)
+        #expect(model.row("appearance/alpha").value == "0.5")
     }
 
     @Test func copiesMadeByOlderVersionsKeepWorkingAndCanBeDeleted() throws {

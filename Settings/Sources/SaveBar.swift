@@ -33,6 +33,10 @@ struct SaveBar: View {
         return hasEdits ? .unsaved : .idle
     }
 
+    /// Also while an error shows, which may ask for just this: the edits may
+    /// have been taken back by hand since.
+    var canRevert: Bool { hasEdits || status?.isError == true }
+
     var body: some View {
         HStack(spacing: 12) {
             switch message {
@@ -56,7 +60,7 @@ struct SaveBar: View {
             }
             Spacer(minLength: 12)
             Button("撤销修改", action: revert)
-                .disabled(!hasEdits)
+                .disabled(!canRevert)
             Button("保存") {
                 NSApp.keyWindow?.makeFirstResponder(nil)
                 save()
