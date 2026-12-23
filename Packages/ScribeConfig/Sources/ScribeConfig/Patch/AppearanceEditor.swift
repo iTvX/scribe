@@ -90,6 +90,8 @@ public struct AppearanceEditor: Sendable {
     /// through the light theme's own dark palette.
     public var darkThemeID: String? {
         if let dark = state.looks.dropFirst().first, dark.isForced { return dark.id }
+        // Nothing follows a light theme that only the current schema chooses.
+        if state.looks[0].isForced { return state.darkID }
         return followsLight || state.hasPaletteOfLight ? nil : state.darkID
     }
 

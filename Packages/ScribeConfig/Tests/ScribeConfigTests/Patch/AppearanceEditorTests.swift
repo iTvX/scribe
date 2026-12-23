@@ -402,6 +402,23 @@ struct AppearanceEditorTests {
         #expect(editor.themes.allSatisfy { !$0.isCopy })
     }
 
+    /// A schema may choose only the light theme. Dark mode then has the page's
+    /// dark theme, which is not the light one shown.
+    @Test func darkModeDoesNotFollowALightThemeOfTheSchema() {
+        var editor = Self.editor(["appearance": ["theme": "light", "dark_theme": "light"]], schemaStyle: ["color_scheme": "plain"])
+        #expect(editor.lightThemeID == "plain")
+        #expect(editor.appearance.dark?.colorSchemeID == "light")
+        #expect(editor.darkThemeID == "light")
+        editor.selectDarkTheme("plain")
+        #expect(editor.appearance.dark?.colorSchemeID == "plain")
+        #expect(editor.darkThemeID == "plain")
+        // Without a dark theme there is only the light look.
+        editor = AppearanceEditor(settings: AppearanceSettings(
+            squirrel: ["preset_color_schemes": ["plain": ["name": "素"]]], scribe: [:], schemaStyle: ["color_scheme": "plain"]))
+        #expect(editor.appearance.dark == nil)
+        #expect(editor.darkThemeID == nil)
+    }
+
     @Test func galleryShowsEachThemeAsIfSelected() {
         var editor = Self.editor(["themes": ["wechat": Self.wechat]], schemaStyle: ["color_scheme": "plain", "line_spacing": "7"])
         let gallery = editor.gallery
