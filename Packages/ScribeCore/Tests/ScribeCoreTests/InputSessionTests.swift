@@ -51,6 +51,22 @@ import Testing
         #expect(!session.isStarted)
     }
 
+    /// Only the schema's own keys for it ask, not every key typed.
+    @Test func aRefusedSchemaKeyReachesNobody() {
+        var asked = 0
+        session.schemaKeys = [KeyEvent(0x21, modifiers: [.control, .shift])]
+        session.allowsSchemaChange = { asked += 1; return false }
+        _ = type("ni")
+        #expect(asked == 0)
+        let keys = engine.processedKeys
+        #expect(session.handle(KeyEvent(0x21, modifiers: [.control, .shift])) == KeyResult(handled: true, actions: []))
+        #expect(asked == 1)
+        #expect(engine.processedKeys == keys)
+        session.allowsSchemaChange = { true }
+        _ = session.handle(KeyEvent(0x21, modifiers: [.control, .shift]))
+        #expect(engine.processedKeys.last == KeyEvent(0x21, modifiers: [.control, .shift]))
+    }
+
     /// One key that nothing uses, and nothing to redraw or commit.
     @Test func forgettingHeldModifiersLeavesTheCompositionAlone() {
         _ = type("ni")

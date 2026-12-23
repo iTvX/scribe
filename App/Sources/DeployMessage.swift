@@ -27,6 +27,8 @@ enum DeployMessage: Equatable {
         case stopped
         case deploy
         case sync
+        /// The session keeps its schema, and typing goes on.
+        case schema
     }
 
     /// From librime's "deploy" notification.
@@ -49,6 +51,7 @@ enum DeployMessage: Equatable {
         case .diskFull(.stopped): "disk_full_stopped"
         case .diskFull(.deploy): "disk_full_deploy"
         case .diskFull(.sync): "disk_full_sync"
+        case .diskFull(.schema): "disk_full_schema"
         case .syncFailure: "sync_failure"
         }
     }
@@ -73,7 +76,7 @@ enum DeployMessage: Equatable {
                 text += String(format: localized("ignored_file_in_trash"), ignored.file.name)
             }
             return text
-        case .diskFull(.stopped), .syncFailure:
+        case .diskFull(.stopped), .diskFull(.schema), .syncFailure:
             return localized("\(key)_detail")
         case .diskFull(.deploy), .diskFull(.sync):
             let room = DiskSpace.Need.deploy.bytes.formatted(.byteCount(style: .file))

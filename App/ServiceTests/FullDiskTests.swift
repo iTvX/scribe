@@ -1,5 +1,6 @@
 import Foundation
 import RimeKit
+import ScribeUI
 import Testing
 
 // The disk is only said to be full; what librime does to the words on one
@@ -162,19 +163,165 @@ extension RecoveryTests {
         adapter.close()
     }
 
+    /// It starts with the schema used last, whose dictionary may not be open.
+    @Test func anotherWindowNeedsRoomToo() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.type("n", into: a)
+        fixture.free = Self.nothing
+        fixture.type("i", into: a)
+        #expect(fixture.engine.input(in: a.id) == "ni")
+
+        let adapter = fixture.service.makeAdapter()
+        let text = RecordingClient(bundleIdentifier: "example.Other")
+        adapter.activate(capsLockOn: false, client: text)
+        #expect(adapter.sessionID == nil)
+        #expect(!fixture.engine.isRunning)
+        // What was typed is not lost with the session.
+        #expect(a.text.commits == ["ni"])
+        #expect(a.text.marked.text.isEmpty)
+        await fixture.settle()
+        #expect(fixture.told == [.diskFull(.stopped)])
+        #expect(fixture.panel.messages.count == 1)
+
+        fixture.free = .max
+        fixture.activate(a)
+        fixture.type("n", into: a)
+        #expect(a.text.marked.text == "　")
+        adapter.close()
+    }
+
+    /// The window that is typed in may be the one that has lost its session,
+    /// as after a sync.
+    @Test func aNewSessionForTheActiveWindowNeedsRoomToo() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        let b = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(b)
+        fixture.activate(a)
+        fixture.engine.destroySession(a.id)
+        fixture.free = Self.nothing
+        fixture.type("n", into: a)
+        #expect(!fixture.engine.isRunning)
+        #expect(a.text.commits.isEmpty)
+        #expect(fixture.told == [.diskFull(.stopped)])
+    }
+
+    /// F4 and Rime's own key bindings can switch to a schema whose user
+    /// dictionary is not open. Typing goes on with the one that is.
+    @Test(arguments: SchemaSwitch.allCases)
+    func aFullDiskKeepsTheSchema(by way: SchemaSwitch) async throws {
+        let fixture = try SessionFixture(variants: ["scribe_keys": { schema in
+            schema.replacingOccurrences(of: "name: Scribe Test", with: "name: Scribe Keys")
+                .replacingOccurrences(of: "    - speller\n", with: "    - key_binder\n    - speller\n") + """
+
+            key_binder:
+              bindings:
+                - { when: always, accept: "Control+Shift+1", select: scribe_inline }
+
+            """
+        }])
+        defer { fixture.close() }
+        await fixture.connect()
+        try fixture.write("""
+            patch:
+              switcher: { caption: menu, hotkeys: [F4] }
+              schema_list: [{schema: scribe_inline}, {schema: scribe_keys}]
+            """, to: "default.custom.yaml")
+        fixture.service.request(.reload)
+        await fixture.settle()
+        fixture.told = []
+        let a = try fixture.makeClient(schema: "scribe_keys")
+        fixture.activate(a)
+        await fixture.settle()
+        fixture.panel.messages = []
+        fixture.type("n", into: a)
+        fixture.free = Self.nothing
+
+        way.perform(in: fixture, a)
+        #expect(a.adapter.currentSchemaID == "scribe_keys")
+        #expect(fixture.engine.isRunning)
+        await fixture.settle()
+        #expect(fixture.told == [.diskFull(.schema)])
+        #expect(fixture.panel.messages == [DeployMessage.diskFull(.schema).summary(Bundle.main.localized)])
+        // The menu is closed, and nothing went to the client.
+        #expect(a.text.commits.isEmpty)
+        #expect(fixture.engine.input(in: a.id) == "n")
+        fixture.type("i ", into: a)
+        #expect(a.text.commits == ["你"])
+        #expect(fixture.told == [.diskFull(.schema)])
+
+        fixture.free = .max
+        way.perform(in: fixture, a)
+        #expect(a.adapter.currentSchemaID == "scribe_inline")
+        #expect(a.text.commits == ["你"])
+        #expect(fixture.told == [.diskFull(.schema)])
+    }
+
+    enum SchemaSwitch: CaseIterable {
+        case menuDigit, menuSpace, menuClick, keyBinding
+
+        @MainActor func perform(in fixture: SessionFixture, _ client: SessionFixture.Client) {
+            if self == .keyBinding {
+                #expect(fixture.press(0x12, "!", [.control, .shift], in: client) || fixture.press(0x12, "1", [.control, .shift], in: client))
+                return
+            }
+            #expect(fixture.press(0x76, in: client))
+            #expect(client.adapter.currentSchemaID == ".default")
+            let candidates = fixture.engine.context(in: client.id).menu?.candidates ?? []
+            let index = candidates.firstIndex { $0.text == "Scribe Test" } ?? 0
+            switch self {
+            case .menuDigit:
+                #expect(fixture.press(0x13, "\(index + 1)", in: client))
+            case .menuSpace:
+                for _ in 0..<index { #expect(fixture.press(0x7d, in: client)) }
+                #expect(fixture.press(0x31, " ", in: client))
+            case .menuClick:
+                client.adapter.candidatePanel(CandidatePanel(), didSelectCandidateAt: index)
+            case .keyBinding:
+                break
+            }
+        }
+    }
+
     /// Not 部署出错, which would send the user to look for a mistake.
     @Test func aDeployTheDiskStoppedIsTriedAgain() async throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }
         await fixture.connect()
         let a = try fixture.makeClient(schema: "scribe_test")
+        try fixture.write("patch:\n  translator/dictionary: missing\n", to: "scribe_test.custom.yaml")
+        fixture.service.request(.reload)
         fixture.free = Self.little
-        fixture.engine.notificationHandler?(RimeNotification(sessionID: RimeSessionID(rawValue: 0, generation: 0), type: "deploy", value: "failure"))
-        #expect(fixture.told == [.diskFull(.deploy)])
+        await fixture.settle()
+        #expect(fixture.told == [.start, .diskFull(.deploy)])
+
+        try FileManager.default.removeItem(at: fixture.user.appending(path: "scribe_test.custom.yaml"))
         fixture.free = .max
         fixture.activate(a)
         await fixture.settle()
-        #expect(fixture.told == [.diskFull(.deploy), .start, .success])
+        #expect(fixture.told == [.start, .diskFull(.deploy), .start, .success])
+    }
+
+    /// librime announces that it could not repair a user dictionary like a
+    /// failed deploy. Nobody asked for one, and the words may well be gone.
+    @Test func aFailedRepairIsNoPostponedDeploy() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.free = Self.little
+        fixture.engine.notificationHandler?(RimeNotification(sessionID: RimeSessionID(rawValue: 0, generation: 0), type: "deploy", value: "failure"))
+        #expect(fixture.told == [.failure])
+        fixture.free = .max
+        fixture.activate(a)
+        await fixture.settle()
+        #expect(fixture.told == [.failure])
     }
 
     /// librime announces a failed sync like a failed deploy.

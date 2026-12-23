@@ -116,7 +116,6 @@ public final class LibrimeEngine: RimeEngine {
 
     /// Every session is about to be dropped.
     func startNewGeneration() {
-        sessions = []
         currentGeneration.withLock { $0 += 1 }
     }
 
@@ -169,20 +168,17 @@ public final class LibrimeEngine: RimeEngine {
         return api.pointee.sync_user_data()
     }
 
-    /// Asked before librime creates a session while it has none; false
-    /// refuses it. librime opens the user dictionaries for its first session
-    /// and closes them with the last one.
-    public var allowsFirstSession: (() -> Bool)?
+    /// Asked before librime creates a session; false refuses it. The session
+    /// starts with the schema used last, and librime opens that schema's user
+    /// dictionaries unless another session already has them open. The same
+    /// goes for a session that switches schemas, which is not asked about here.
+    public var allowsNewSession: (() -> Bool)?
 
-    /// The numbers of librime's sessions.
-    private var sessions: Set<UInt> = []
-
-    /// Nil while librime is not running, or if `allowsFirstSession` refuses.
+    /// Nil while librime is not running, or if `allowsNewSession` refuses.
     public func createSession() -> RimeSessionID? {
-        guard isRunning, !sessions.isEmpty || allowsFirstSession?() ?? true else { return nil }
+        guard isRunning, allowsNewSession?() ?? true else { return nil }
         let id = api.pointee.create_session()
         guard id != 0 else { return nil }
-        sessions.insert(UInt(id))
         return RimeSessionID(rawValue: UInt(id), generation: sessionGeneration)
     }
 
@@ -196,7 +192,6 @@ public final class LibrimeEngine: RimeEngine {
     /// now be another client's session.
     public func destroySession(_ session: RimeSessionID) {
         guard session.generation == sessionGeneration else { return }
-        sessions.remove(session.rawValue)
         _ = api.pointee.destroy_session(RimeSessionId(session.rawValue))
     }
 

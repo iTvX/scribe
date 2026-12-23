@@ -20,7 +20,7 @@ import Testing
         service.engine.notificationHandler = nil
         defer {
             service.engine.notificationHandler = nil
-            service.engine.allowsFirstSession = nil
+            service.engine.allowsNewSession = nil
         }
         var warned = false
         service.start(launchGuard: guardState, logDirectory: nil, warning: { _ in warned = true }, now: launchTime.addingTimeInterval(1))
@@ -41,7 +41,7 @@ import Testing
         service.engine.notificationHandler = nil
         defer {
             service.engine.notificationHandler = nil
-            service.engine.allowsFirstSession = nil
+            service.engine.allowsNewSession = nil
         }
         // Tripped on purpose, so librime never starts on the real user directory.
         service.start(launchGuard: guardState, logDirectory: nil, warning: { _ in }, now: launchTime.addingTimeInterval(1))

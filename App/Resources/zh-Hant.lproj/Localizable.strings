@@ -20,6 +20,8 @@
 "disk_full_deploy_detail" = "學到的詞都還在。騰出 %@ 以上的空間後，中書會自動重新部署。";
 "disk_full_sync" = "磁碟空間不足，沒有同步用戶資料";
 "disk_full_sync_detail" = "學到的詞都還在。騰出 %@ 以上的空間後，中書會自動同步。";
+"disk_full_schema" = "磁碟空間不足，暫時不能切換方案";
+"disk_full_schema_detail" = "學到的詞都還在，可以繼續輸入。請騰出一些空間，再切換一次。";
 "sync_failure" = "沒有同步用戶資料";
 "sync_failure_detail" = "Rime 還沒有準備好。請先重新部署，再同步一次。";
 "update_available" = "%@ 版可以更新了，點按查看更新內容";

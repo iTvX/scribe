@@ -143,6 +143,7 @@ final class InputAdapter {
         didSet {
             session.chordDuration = configuration.chordDuration
             session.presentation = configuration.presentation
+            session.schemaKeys = configuration.schemaKeys
         }
     }
     /// Called when the session starts using a schema, whose style may change
@@ -335,7 +336,9 @@ final class InputAdapter {
     /// every session, which would otherwise leave the input marked in the
     /// client and in the window, where no key could clear it.
     func commitBeforeSessionsAreDropped() {
-        guard let client else { return }
+        // Without a session there is nothing to commit, and asking would
+        // start one.
+        guard let client, session.isStarted else { return }
         commitComposition(client: client)
     }
 

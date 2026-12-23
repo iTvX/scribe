@@ -187,6 +187,11 @@ public final class InputSession {
     /// next key or composition uses its style. Change presentation here;
     /// do not recursively request actions from the session.
     public var onSchemaChange: ((String) -> Void)?
+    /// The keys the current schema binds to switching schemas.
+    public var schemaKeys: Set<KeyEvent> = []
+    /// Asked before a key or a click that may switch schemas, for which
+    /// librime may have to open other user dictionaries. False refuses it.
+    public var allowsSchemaChange: () -> Bool = { true }
 
     private let engine: any RimeEngine
     private let chordTimer: ChordTimer?
@@ -206,6 +211,26 @@ public final class InputSession {
         self.chordTimer = chordTimer
     }
 
+    /// The schema librime reports while the schema menu (F4) is open.
+    private static let schemaMenu = ".default"
+
+    /// In the schema menu any key may choose one, except those that only move
+    /// about in it or close it.
+    private func mayChangeSchema(_ key: KeyEvent) -> Bool {
+        guard schemaID == Self.schemaMenu else { return schemaKeys.contains(key) }
+        return !key.modifiers.contains(.release) && key.keycode != Keysym.escape
+            && !(Keysym.home...Keysym.end).contains(key.keycode)
+            && !(Keysym.shiftL...Keysym.superR).contains(key.keycode)
+    }
+
+    /// Leaves the schema as it is, and the input the menu was opened over.
+    private func closeSchemaMenu(in session: RimeSessionID) -> [SessionAction] {
+        if schemaID == Self.schemaMenu {
+            _ = engine.processKey(Keysym.escape, modifiers: 0, in: session)
+        }
+        return update(session)
+    }
+
     /// Passes the key to Rime. While librime deploys, every key goes to the
     /// client unhandled.
     public func handle(_ key: KeyEvent) -> KeyResult {
@@ -214,6 +239,9 @@ public final class InputSession {
         // including the first key after maintenance or an external switch.
         synchronizeSchema(in: session)
         configurePresentation(in: session)
+        if mayChangeSchema(key), !allowsSchemaChange() {
+            return KeyResult(handled: true, actions: closeSchemaMenu(in: session))
+        }
         let handled = engine.processKey(key.keycode, modifiers: key.modifiers.rawValue, in: session)
         if !handled {
             if Self.leavesVimInsertMode(key), engine.option("vim_mode", in: session),
@@ -291,6 +319,9 @@ public final class InputSession {
     /// Commits the candidate at `index` on the current page.
     public func selectCandidate(at index: Int) -> [SessionAction] {
         guard let session = activeSession() else { return [] }
+        if schemaID == Self.schemaMenu, !allowsSchemaChange() {
+            return closeSchemaMenu(in: session)
+        }
         _ = engine.selectCandidate(onCurrentPage: index, in: session)
         return update(session)
     }

@@ -156,7 +156,7 @@ final class RimeService {
     func connectEngine() {
         underway = []
         engine.notificationHandler = { [weak self] in self?.handle($0) }
-        engine.allowsFirstSession = { [weak self] in self?.canOpenUserDictionaries() ?? true }
+        engine.allowsNewSession = { [weak self] in self?.canOpenUserDictionaries() ?? true }
     }
 
     private func handle(_ notification: RimeNotification) {
@@ -202,7 +202,9 @@ final class RimeService {
     /// disk got in its way or it left a broken file out.
     private func report(_ event: String, of task: Underway?) {
         guard let message = DeployMessage(event: event) else { return }
-        if message == .failure, !hasRoom(for: .deploy) {
+        // Without a task it is a user dictionary that librime could not
+        // repair: nobody waits for that deploy, and its words may be gone.
+        if message == .failure, let task, !hasRoom(for: .deploy) {
             if case .sync = task { return postpone(.sync) }
             return postpone(.reload)
         }
@@ -269,17 +271,27 @@ final class RimeService {
         tell(.diskFull(!engine.isRunning ? .stopped : task == .sync ? .sync : .deploy))
     }
 
-    /// The disk can fill up while librime runs, most of all in a deploy. With
-    /// no session it has no user dictionary open, and opening one on a full
-    /// disk would lose it.
+    /// The disk can fill up while librime runs, most of all in a deploy. A
+    /// new session opens the user dictionaries that no other one has open,
+    /// and opening one on a full disk would lose it.
     private func canOpenUserDictionaries() -> Bool {
         // During a deploy librime makes no session, and stopping it would
         // hold the key up until the deploy is done.
         guard !engine.isInMaintenance, !hasRoom(for: .run) else { return true }
         Log.app.error("The disk is full; stopping librime before it opens the user dictionaries")
+        finishCompositionBeforeDroppingSessions()
         engine.stop()
         isStartPostponed = true
         tell(.diskFull(.stopped))
+        return false
+    }
+
+    /// Another schema has user dictionaries of its own. Typing goes on with
+    /// the ones that are open.
+    private func canChangeSchema() -> Bool {
+        guard !hasRoom(for: .run) else { return true }
+        Log.app.error("The disk is full; not switching schemas")
+        tell(.diskFull(.schema))
         return false
     }
 
@@ -347,6 +359,7 @@ final class RimeService {
     private var settings: ScribeSettings?
     /// Parsed once per schema/deploy, never from disk for each typed key.
     private var appearances: [String: Appearance] = [:]
+    private var schemaKeys: [String: Set<KeyEvent>] = [:]
     private var configuration = SessionConfiguration()
 
     /// A deploy invalidates all cached themes. Each retained session keeps
@@ -355,6 +368,7 @@ final class RimeService {
         guard !engine.isInMaintenance else { return }
         settings = ScribeSettings.load(from: engine)
         appearances.removeAll()
+        schemaKeys.removeAll()
         lastIsDark = isDark()
         if let settings, let appearance = appearance(for: "") {
             configuration = SessionConfiguration(settings: settings, theme: appearance.theme(isDark: isDark()))
@@ -371,12 +385,14 @@ final class RimeService {
         if let appearance = appearances[schemaID] { return appearance }
         guard !engine.isInMaintenance, let appearance = Appearance.load(from: engine, schemaID: schemaID) else { return nil }
         appearances[schemaID] = appearance
+        schemaKeys[schemaID] = SessionConfiguration.schemaKeys(of: schemaID, in: engine)
         return appearance
     }
 
     private func configure(_ adapter: InputAdapter, schemaID: String) {
         guard let settings, let appearance = appearance(for: schemaID) else { return }
-        adapter.configuration = SessionConfiguration(settings: settings, theme: appearance.theme(isDark: isDark()))
+        adapter.configuration = SessionConfiguration(settings: settings, theme: appearance.theme(isDark: isDark()),
+                                                     schemaKeys: schemaKeys[schemaID] ?? [])
         if activeAdapter === adapter {
             candidatePanel.appearance = appearance
             updateModeIndicator(adapter)
@@ -661,6 +677,7 @@ final class RimeService {
 
     func makeAdapter() -> InputAdapter {
         let session = InputSession(engine: engine, chordTimer: RunLoopChordTimer())
+        session.allowsSchemaChange = { [weak self] in self?.canChangeSchema() ?? true }
         let adapter = InputAdapter(session: session, candidates: candidatePanel)
         adapter.configuration = configuration
         adapter.canPresent = { [weak self, weak adapter] in

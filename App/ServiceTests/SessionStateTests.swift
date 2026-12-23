@@ -672,7 +672,7 @@ extension RecoveryTests {
         """.appending(variants.keys.sorted().map { "  - schema: \($0)\n" }.joined())
             .write(to: shared.appending(path: "default.yaml"), atomically: true, encoding: .utf8)
         engine.notificationHandler = nil
-        engine.allowsFirstSession = nil
+        engine.allowsNewSession = nil
         // A test process has no notification center.
         service.post = { [weak self] in self?.told.append($0) }
         service.diskSpace = DiskSpace(reported: { [weak self] _ in self?.diskChecks += 1; return self?.free },
@@ -722,6 +722,12 @@ extension RecoveryTests {
         }
     }
 
+    /// A key that types no text, such as F4, or one with modifiers.
+    func press(_ keyCode: UInt16, _ characters: String? = nil, _ flags: MacModifierFlags = [], in client: Client) -> Bool {
+        client.adapter.handle(KeyInput(kind: .keyDown, keyCode: keyCode, characters: characters,
+                                       charactersIgnoringModifiers: characters, flags: flags), client: client.text)
+    }
+
     func write(_ text: String, to name: String) throws {
         try text.write(to: user.appending(path: name), atomically: true, encoding: .utf8)
     }
@@ -741,10 +747,34 @@ extension RecoveryTests {
         }
     }
 
+    /// Waits for what librime and the service do by themselves, as in the
+    /// app: nothing here waits for librime's thread.
+    func wait(until condition: () -> Bool) async {
+        for _ in 0..<5000 where !condition() {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(condition())
+        for _ in 0..<50 {
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        }
+    }
+
+    /// Gives every file librime looks at a time before the last deploy, so
+    /// that a start finds nothing to do.
+    func makeEverythingOld() throws {
+        let past: [FileAttributeKey: Any] = [.modificationDate: Date(timeIntervalSinceNow: -86400)]
+        for folder in [user, directory.appending(path: "shared")] {
+            for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where !["user.yaml", "build"].contains(name) {
+                try FileManager.default.setAttributes(past, ofItemAtPath: folder.appending(path: name).path)
+            }
+            try FileManager.default.setAttributes(past, ofItemAtPath: folder.path)
+        }
+    }
+
     func close() {
         for client in clients { client.adapter.close() }
         engine.notificationHandler = nil
-        engine.allowsFirstSession = nil
+        engine.allowsNewSession = nil
         engine.stop()
         try? FileManager.default.removeItem(at: directory)
     }
