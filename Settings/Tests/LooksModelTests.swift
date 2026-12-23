@@ -297,6 +297,33 @@ struct LooksModelTests {
         }
     }
 
+    /// 转换 found the file changed: the page loads it again when it opens the
+    /// next time, unless 撤销修改 has done so or there are edits by then.
+    @Test(arguments: [false, true])
+    func editsAfterARefusedConversionStay(isReverted: Bool) throws {
+        let fixture = try LooksFixture(.maxSquirrel)
+        let model = fixture.model()
+        try Data("patch:\n  appearance/alpha: 0.9\n".utf8).write(to: fixture.user.appending(path: "scribe.custom.yaml"))
+        model.convert()
+        #expect(model.status?.isError == true)
+        #expect(model.needsReload)
+        if isReverted {
+            model.revert()
+            #expect(!model.needsReload)
+        }
+        model.set(Self.size, "30")
+        model.reloadIfNeeded()
+        #expect(model.hasEdits)
+        #expect(model.row(Self.size).value == "30")
+        // Without edits it still loads what the file has now.
+        guard !isReverted else { return }
+        model.set(Self.size, .scalar(fixture.model().row(Self.size).value))
+        #expect(!model.hasEdits)
+        model.reloadIfNeeded()
+        #expect(!model.needsReload)
+        #expect(model.row("appearance/alpha").value == "0.9")
+    }
+
     @Test func rowsTheSchemaDecidesSayWhy() throws {
         let fixture = try LooksFixture(files: [
             "build/styled.schema.yaml": "schema:\n  schema_id: styled\nstyle:\n  font_point: 20\n  color_scheme: aqua\n",

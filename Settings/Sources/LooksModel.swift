@@ -65,6 +65,7 @@ final class LooksModel {
     func load(activeSchema: String?, schemaName: String?) {
         schemaID = activeSchema
         self.schemaName = schemaName
+        needsReload = false
         status = nil
         statusIsAboutFields = false
         fieldDrafts = [:]
@@ -433,10 +434,10 @@ final class LooksModel {
         convert()
     }
 
-    /// Reloads after a conversion found the file changed.
+    /// Reloads after a conversion found the file changed. Not over edits: a
+    /// save finds out about the file by itself.
     func reloadIfNeeded() {
-        guard needsReload else { return }
-        needsReload = false
+        guard needsReload, !hasEdits else { return }
         load(activeSchema: schemaID, schemaName: schemaName)
     }
 
