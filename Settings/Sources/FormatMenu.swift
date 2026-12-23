@@ -53,7 +53,7 @@ struct FormatRow: View {
                         .font(.caption).foregroundStyle(SettingsStyle.secondary).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                     TypedField(model: model, field: field, row: row, prompt: FormatMenu.presets[0].template)
-                        .font(.callout.monospaced()).frame(width: 250)
+                        .font(.callout.monospaced()).frame(width: 250).padding(.trailing, LooksRowStyle.fieldBorder)
                 }
             }
         }

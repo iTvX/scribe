@@ -4,6 +4,8 @@ import SwiftUI
 enum LooksRowStyle {
     static let height: CGFloat = 36
     static let wideControl: CGFloat = 220
+    /// A text field draws its border this far outside its frame.
+    static let fieldBorder: CGFloat = 1
 }
 
 /// Which field to put the insertion point in, after a save that it kept from

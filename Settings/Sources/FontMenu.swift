@@ -153,7 +153,8 @@ struct FontRow: View {
                 HStack(spacing: 12) {
                     Text("字体的英文名，多个用逗号隔开").font(.caption).foregroundStyle(SettingsStyle.secondary)
                     Spacer(minLength: 0)
-                    TypedField(model: model, field: field, row: row, prompt: "例如 PingFang SC").frame(width: LooksRowStyle.wideControl)
+                    TypedField(model: model, field: field, row: row, prompt: "例如 PingFang SC")
+                        .frame(width: LooksRowStyle.wideControl - LooksRowStyle.fieldBorder).padding(.trailing, LooksRowStyle.fieldBorder)
                 }
             }
             if let warning = FontMenu.warning(for: row.value) { SettingsNotice(text: warning).font(.callout) }
