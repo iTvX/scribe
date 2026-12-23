@@ -49,6 +49,8 @@
 | M6 | 在终端运行 `killall Scribe; open -g "$HOME/Library/Input Methods/Scribe.app"; sleep 1; killall Scribe; open -g "$HOME/Library/Input Methods/Scribe.app"` | 听到语音提示「中书启动时崩溃了……」 |
 | M7 | 紧接 M6，在文本编辑里切到中书输入 `nihao`，再选菜单 → 重新部署，然后再输入 `nihao` | 第一次字母原样进入文稿；重新部署后出现候选窗 |
 | M8 | 用安装包装的中书：在终端运行 `"/Library/Input Methods/Scribe.app/Contents/MacOS/Scribe" --quit`，马上在文本编辑里用中书打 `ni`；一秒内再运行一次同样的命令，再打 `ni` | 没有语音提示，两次都出候选窗（正常退出后被重新启动不算启动时崩溃） |
+| M9 | 菜单 → 检查更新…，看完后关掉更新窗口，在文本编辑里切到中书，再切到 ABC | 菜单栏的中书图标消失；切回中书时又出现 |
+| M10 | 在 `~/Library/Scribe` 里先备份 `default.custom.yaml`，再在它的末尾加一行 `  a: b: c`，菜单 → 重新部署；然后打开中书设置（测完恢复备份，再重新部署） | 通知中心和光标旁都说「default.custom.yaml 有语法错误，整个文件没有生效。」，没有「部署完成。」；输入方案和快捷键两页只读，底部写着同样的原因 |
 
 ## 终端
 
