@@ -312,13 +312,15 @@ struct LooksModelTests {
         }
     }
 
-    @Test func aSelectedThemeThatIsMissingStaysToBeChosen() throws {
+    @Test func aSelectedThemeThatIsMissingStaysToBeChosen() async throws {
         let fixture = try LooksFixture(files: ["scribe.custom.yaml": "patch:\n  appearance/theme: gone\n  appearance/dark_theme: lost\n"])
         let model = fixture.model()
         #expect(model.missingThemes == [false: "gone", true: "lost"])
         model.selectTheme("aqua")
         model.selectDarkTheme(nil)
         #expect(model.missingThemes == [false: "gone", true: "lost"])
+        await model.updateThumbnails()
+        #expect(model.thumbnails["gone"] != nil && model.thumbnails["lost"] != nil)
         model.selectTheme("gone")
         #expect(model.lightThemeID == "gone")
         model.selectTheme("aqua")

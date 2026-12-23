@@ -409,7 +409,7 @@ final class LooksModel {
     func updateThumbnails() async {
         guard let gallery else { return }
         let version = thumbnailVersion
-        let ids = Set(themes.map(\.id) + [lightThemeID, darkThemeID].compactMap(\.self))
+        let ids = Set(themes.map(\.id) + [lightThemeID, darkThemeID].compactMap(\.self) + missingThemes.values)
         let work = Task.detached(priority: .userInitiated) {
             var looks: [String: Appearance] = [:]
             for id in ids where !Task.isCancelled { looks[id] = gallery.appearance(of: id) }
