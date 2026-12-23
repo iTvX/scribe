@@ -33,21 +33,22 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             if let message = session.updateMessage {
                 HStack(spacing: 12) {
-                    Text(message).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                    Label(message, systemImage: "info.circle").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
                     if session.canRetryUpdate { Button("重试", action: updates.retry) }
                     if !session.legacyPIDs.isEmpty { Button("查看旧窗口", action: updates.showLegacy) }
-                }.padding(14).background(SettingsStyle.accent.opacity(0.08))
+                }
+                .padding(.horizontal, 20).padding(.vertical, 12).background(SettingsStyle.card)
+                .overlay(alignment: .bottom) { Rectangle().fill(SettingsStyle.line).frame(height: 1) }
             }
             content.disabled(session.isFrozen)
         }
-        .tint(SettingsStyle.accent)
         .frame(minWidth: 850, minHeight: 620)
     }
 
     private var content: some View {
         HStack(spacing: 0) {
             sidebar
-            Rectangle().fill(SettingsStyle.line).frame(width: 1)
+            Rectangle().fill(SettingsStyle.line).frame(width: 1).background(SettingsStyle.canvas)
             Group {
                 switch session.selection {
                 case .schemas: SchemasView(model: defaults, session: session)
@@ -61,22 +62,20 @@ struct SettingsView: View {
             // An import that starts by itself may begin on another page.
             .disabled(importModel.isReplacingConfiguration && session.selection != .importing)
         }
-        .tint(SettingsStyle.accent)
-        .frame(minWidth: 850, minHeight: 620)
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 11) {
                 Image(nsImage: NSImage(named: "Scribe") ?? NSImage())
-                    .resizable().frame(width: 42, height: 42)
+                    .resizable().frame(width: 42, height: 42).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("中书").font(.system(size: 19, weight: .semibold))
-                    Text("输入法设置").font(.caption).foregroundStyle(.secondary)
+                    Text("输入法设置").font(.caption).foregroundStyle(SettingsStyle.secondary)
                 }
             }
             .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 34)
-            Text("偏好设置").font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary)
+            Text("偏好设置").font(.system(size: 10, weight: .medium)).foregroundStyle(SettingsStyle.secondary)
                 .padding(.horizontal, 24).padding(.bottom, 10)
             VStack(spacing: 5) {
                 ForEach(SettingsPage.allCases) { page in
@@ -88,8 +87,7 @@ struct SettingsView: View {
                             Text(page.title).font(.system(size: 13, weight: session.selection == page ? .semibold : .regular))
                             Spacer(minLength: 0)
                             if hasEdits(page) {
-                                Circle().fill(SettingsStyle.accent).frame(width: 5, height: 5)
-                                    .accessibilityLabel("有未保存的修改")
+                                UnsavedDot()
                             }
                         }
                         .foregroundStyle(session.selection == page ? SettingsStyle.accent : Color.primary.opacity(0.8))
@@ -111,9 +109,9 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Link(destination: URL(string: "https://github.com/iTvX/scribe#readme")!) {
                     Label("使用帮助", systemImage: "questionmark.circle")
-                }.font(.callout).foregroundStyle(.secondary)
+                }.font(.callout).foregroundStyle(SettingsStyle.secondary)
                 Text("中书 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                    .font(.caption).foregroundStyle(.tertiary)
+                    .font(.caption).foregroundStyle(SettingsStyle.secondary)
             }.padding(24)
         }
         .frame(width: 188).frame(maxHeight: .infinity)

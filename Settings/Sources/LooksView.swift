@@ -10,14 +10,14 @@ struct LooksView: View {
     @State private var showingConversion = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsHeader(title: "外观", subtitle: "选一个喜欢的主题，或把细节调成自己的样子。")
+        SettingsPageView(title: "外观", subtitle: "选一个喜欢的主题，或把细节调成自己的样子。") {
             if let settings = model.settings, let preview = model.preview {
+                VStack(spacing: 0) {
                 AppearancePreview(appearance: preview)
-                    .padding(.horizontal, 28).padding(.bottom, 18)
+                    .inSettingsColumn().padding(.bottom, 16)
                 SettingsScroll {
                     if !settings.diagnostics.isEmpty {
-                        SettingsCard(title: "有设置需要检查", icon: "exclamationmark.triangle") {
+                        SettingsCard(title: "有设置需要检查") {
                             ForEach(settings.diagnostics, id: \.path) { diagnostic in
                                 Text(LooksModel.message(for: diagnostic)).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
                             }
@@ -32,15 +32,18 @@ struct LooksView: View {
                     }
                 }
                 .disabled(model.readOnlyReason != nil)
+                }
             } else if let error = model.loadError {
-                LoadErrorView(message: error)
+                LoadErrorView(message: error, file: model.readOnlyFile, reload: model.reload)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Divider()
-            SaveBar(
-                status: model.status, readOnlyReason: model.readOnlyReason, hasEdits: model.hasEdits,
-                revert: model.revert, save: model.save)
+        } bar: {
+            if model.settings != nil {
+                SaveBar(
+                    status: model.status, readOnlyReason: model.readOnlyReason, readOnlyFile: model.readOnlyFile,
+                    hasEdits: model.hasEdits, reload: model.reload, revert: model.revert, save: model.save)
+            }
         }
         .onAppear(perform: model.reloadIfNeeded)
         .sheet(isPresented: $showingConversion) {
@@ -164,7 +167,7 @@ private struct SettingRow<Content: View>: View {
             }
             if row.isEdited || row.canReset || !row.notes.isEmpty {
                 HStack(spacing: 9) {
-                    if row.isEdited { SettingsBadge(title: "已修改", accent: true) }
+                    if row.isEdited { SettingsBadge(title: "已修改") }
                     if !row.notes.isEmpty {
                         Button {
                             showingDetails.toggle()
@@ -193,7 +196,7 @@ private struct ThemeSection: View {
     @State private var deleting: ThemeInfo?
 
     var body: some View {
-        SettingsCard(title: "主题配色", icon: "paintpalette") {
+        SettingsCard(title: "主题配色") {
             SettingRow(model: model, path: LooksModel.themePath) { row in
                 SettingsFieldRow(title: "浅色主题") {
                     Picker("浅色主题", selection: Binding(get: { row.value }, set: model.selectTheme)) {
@@ -272,7 +275,7 @@ private struct WindowSection: View {
     var model: LooksModel
 
     var body: some View {
-        SettingsCard(title: "排列与显示", icon: "rectangle.3.group") {
+        SettingsCard(title: "排列与显示") {
             choice("appearance/layout", [("纵向排列", "stacked"), ("横向排列", "linear")])
             choice("appearance/orientation", [("横写", "horizontal"), ("竖写", "vertical")])
             choice("appearance/status_message", [("完整", "long"), ("简短", "short"), ("混合", "mix")])
@@ -306,7 +309,7 @@ private struct TextSection: View {
     var model: LooksModel
 
     var body: some View {
-        SettingsCard(title: "字体与文字", icon: "textformat") {
+        SettingsCard(title: "字体与文字") {
             TypedRow(model: model, path: "appearance/font/face", prompt: "系统字体")
             NumberRow(model: model, path: "appearance/font/size")
             NumberRow(model: model, path: "appearance/label_font/size")

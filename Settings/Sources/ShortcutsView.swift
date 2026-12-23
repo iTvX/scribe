@@ -19,15 +19,14 @@ struct ShortcutsView: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsHeader(title: "快捷键", subtitle: "切换方案与中英文，让每一次按键符合习惯。")
+        SettingsPageView(title: "快捷键", subtitle: "切换方案与中英文，让每一次按键符合习惯。") {
             if model.loaded == nil, let error = model.loadError {
-                LoadErrorView(message: error)
+                LoadErrorView(message: error, file: model.readOnlyFile, reload: model.reload)
             } else {
                 list
             }
-            Divider()
-            SaveBar(model: model, page: .shortcuts)
+        } bar: {
+            if model.loaded != nil { SaveBar(model: model, page: .shortcuts) }
         }
         .onDisappear(perform: stopRecording)
     }
@@ -38,12 +37,12 @@ struct ShortcutsView: View {
 
     private var list: some View {
         SettingsScroll {
-            SettingsCard(title: "切换输入方案", subtitle: "按下任一快捷键，打开方案菜单。", icon: "command") {
+            SettingsCard(title: "切换输入方案", subtitle: "按下任一快捷键，打开方案菜单。") {
                 ForEach(model.hotkeys, id: \.self) { name in
                     HStack {
                         Text(KeySymbols.display(name)).font(.system(.body, design: .monospaced).weight(.medium))
                             .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(SettingsStyle.canvas, in: RoundedRectangle(cornerRadius: 6))
+                            .settingsBox()
                             .help(name)
                         Spacer()
                         Button {
@@ -51,7 +50,7 @@ struct ShortcutsView: View {
                         } label: {
                             Image(systemName: "minus.circle")
                         }
-                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .buttonStyle(.borderless).foregroundStyle(SettingsStyle.secondary)
                         .accessibilityLabel("移除快捷键 \(KeySymbols.display(name))")
                         .disabled(!editable || model.hotkeys.count <= 1)
                     }
@@ -62,24 +61,24 @@ struct ShortcutsView: View {
                     } label: {
                         Label(monitor == nil ? "添加快捷键" : "请按下快捷键…", systemImage: monitor == nil ? "plus" : "record.circle")
                     }.disabled(!editable || monitor != nil)
-                    if monitor != nil { Button("取消", action: stopRecording).buttonStyle(.link) }
+                    if monitor != nil { Button("取消", action: stopRecording) }
                 }
                 if let recordingMessage { SettingsHint(text: recordingMessage, icon: "exclamationmark.circle") }
-                if monitor != nil { Text("按 Esc 取消录制。").font(.caption).foregroundStyle(.secondary) }
+                if monitor != nil { Text("按 Esc 取消录制。").font(.caption).foregroundStyle(SettingsStyle.secondary) }
             }
-            SettingsCard(title: "中英文切换", subtitle: "选择按下这些键时如何处理正在输入的文字。", icon: "character.cursor.ibeam") {
+            SettingsCard(title: "中英文切换", subtitle: "选择按下这些键时如何处理正在输入的文字。") {
                 ForEach(model.switchKeyRows, id: \.self) { key in
-                    HStack {
+                    HStack(spacing: 16) {
                         Text(KeySymbols.display(key)).font(.system(.body, design: .monospaced)).help(key)
-                        Spacer()
+                        Spacer(minLength: 0)
                         Picker("\(KeySymbols.display(key))的操作", selection: action(for: key)) {
                             ForEach(options(for: key), id: \.0) { option in Text(option.1).tag(option.0) }
-                        }.labelsHidden().frame(maxWidth: 270).disabled(!editable)
+                        }.labelsHidden().fixedSize().disabled(!editable)
                     }.padding(.vertical, 3)
                 }
                 if !switchKeyNotes.isEmpty {
                     DisclosureGroup("部分方案有自己的切换设置") {
-                        ForEach(switchKeyNotes, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
+                        ForEach(switchKeyNotes, id: \.self) { Text($0).font(.callout).foregroundStyle(SettingsStyle.secondary) }
                     }.font(.callout)
                 }
             }

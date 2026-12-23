@@ -16,6 +16,10 @@ final class LooksModel {
     private(set) var loadError: String?
     /// Why changes cannot be saved, or nil.
     private(set) var readOnlyReason: String?
+    /// The file that keeps them from being saved, where it is one file.
+    private(set) var readOnlyFile: URL?
+    /// The files the page shows, as they were when read.
+    @ObservationIgnored private var stamps: FileStamps?
     private(set) var schemaID: String?
     private(set) var schemaName: String?
     private(set) var status: SaveStatus?
@@ -72,6 +76,9 @@ final class LooksModel {
         editor = nil
         settings = nil
         conversionOffer = nil
+        readOnlyFile = nil
+        // Before anything is read: a change while this reads is one more reason to read again.
+        stamps = FileStamps(of: files)
         defer { refresh() }
         guard let shared = directories.shared else {
             loadError = "找不到中书，没法读取和校验外观"
@@ -89,6 +96,7 @@ final class LooksModel {
             }
             loadError = nil
             readOnlyReason = settings.editProblem.map { DefaultsModel.message(for: $0, file: "scribe.custom.yaml") }
+            readOnlyFile = settings.editProblem.flatMap { DefaultsModel.file(for: $0, named: "scribe.custom.yaml", in: directories.user) }
             let appearance = editor.appearance
             emit(
                 "Appearance loaded: \(settings.themes.count) themes; light \(appearance.light.colorSchemeID ?? "native")"
@@ -101,8 +109,35 @@ final class LooksModel {
         } catch {
             loadError = DefaultsModel.message(for: error, file: "scribe.custom.yaml")
             readOnlyReason = loadError
+            readOnlyFile = DefaultsModel.file(for: error, named: "scribe.custom.yaml", in: directories.user)
             emit("Appearance load failed: \(error)")
         }
+    }
+
+    /// Reads the files again, for 重新读取 and after another program changed
+    /// them. Unsaved edits stay, and so does what the last save said, unless
+    /// it was an error that reading again settles.
+    func reload(activeSchema: String?, schemaName: String?) {
+        let said = status.flatMap { $0.isError ? nil : $0 }
+        let draft = draft()
+        load(activeSchema: activeSchema, schemaName: schemaName)
+        if let draft { try? restore(draft) }
+        if !hasEdits { status = said }
+    }
+
+    func reload() {
+        reload(activeSchema: schemaID, schemaName: schemaName)
+    }
+
+    /// Whether what the page shows may no longer be what the files hold.
+    var isOutdated: Bool { stamps.map { $0 != FileStamps(of: files) } == true }
+
+    private var files: [URL] {
+        let own = ["scribe.custom.yaml", "squirrel.custom.yaml"] + (schemaID.map { ["build/\($0).schema.yaml"] } ?? [])
+        return own.map { directories.user.appending(path: $0) }
+            + [directories.user, directories.shared].compactMap(\.self).flatMap { root in
+                ["squirrel.yaml", "scribe.yaml"].map { root.appending(path: $0) }
+            }
     }
 
     // MARK: - What the page shows

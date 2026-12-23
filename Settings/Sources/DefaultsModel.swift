@@ -32,6 +32,10 @@ final class DefaultsModel {
     private(set) var loadError: String?
     /// Why changes cannot be saved, such as a missing Scribe, or nil.
     private(set) var readOnlyReason: String?
+    /// The file that keeps them from being saved, where it is one file.
+    private(set) var readOnlyFile: URL?
+    /// The files both pages show, as they were when read.
+    @ObservationIgnored private var stamps: FileStamps?
     private(set) var catalog: [SchemaInfo] = []
     private(set) var activeSchema: String?
     private(set) var overrides: [SchemaOverride] = []
@@ -76,13 +80,48 @@ final class DefaultsModel {
     /// `keeping` (the page that did not save), if it has any. A page without
     /// edits shows what the file holds now.
     func load(keeping page: Page? = nil) {
+        load(keeping: page.map { [$0] } ?? [])
+    }
+
+    /// Reads the files again, for 重新读取 and after another program changed
+    /// them. Unsaved edits stay, and so does what the last save said, unless
+    /// it was an error that reading again settles.
+    func reload() {
+        let said = statuses.filter { !$0.value.isError || hasEdits($0.key) }
+        load(keeping: [.schemas, .shortcuts])
+        statuses = said
+    }
+
+    /// Whether what the pages show may no longer be what the files hold.
+    var isOutdated: Bool {
+        stamps.map { $0 != FileStamps(of: files) } == true
+            || SchemaCatalog.activeSchema(userDirectory: directories.user) != activeSchema
+    }
+
+    /// Everything `load` reads but user.yaml, which changes all the time.
+    private var files: [URL] {
+        let manager = FileManager.default
+        let roots = [directories.user, directories.shared].compactMap(\.self)
+        let schemas = roots.flatMap { root in
+            ((try? manager.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [])
+                .filter { $0.hasSuffix(".schema.yaml") }.map { root.appending(path: $0) }
+        }
+        let selected = (loaded?.schemaIDs ?? []).flatMap { ["\($0).custom.yaml", "build/\($0).schema.yaml"] }
+        return roots.map { $0.appending(path: "default.yaml") } + schemas
+            + (["default.custom.yaml", "build/default.yaml"] + selected).map { directories.user.appending(path: $0) }
+    }
+
+    private func load(keeping pages: Set<Page>) {
         let kept = (schemaItems, pageSize, hotkeys, switchKey)
-        let keptPage = page.flatMap { hasEdits($0) ? $0 : nil }
-        let keptBase = keptPage.flatMap(base)
-        let keptUnknown = keptPage.map(unknownBases.contains) ?? false
+        let keptPages = pages.filter(hasEdits)
+        let keptBases = Dictionary(uniqueKeysWithValues: keptPages.map { ($0, base(of: $0)) })
+        let keptUnknown = unknownBases.intersection(keptPages)
         editBases = [:]
         unknownBases = []
-        statuses = statuses.filter { $0.key == page }
+        statuses = statuses.filter { pages.contains($0.key) }
+        readOnlyFile = nil
+        // Before anything is read: a change while this reads is one more reason to read again.
+        stamps = FileStamps(of: files)
         guard let shared = directories.shared else {
             loaded = nil
             loadError = "找不到中书，没法校验修改"
@@ -97,7 +136,11 @@ final class DefaultsModel {
             loaded = defaults
             loadError = nil
             readOnlyReason = defaults.editProblem.map { Self.message(for: $0) }
-            schemaItems = defaults.schemaList.listItems.map { SchemaItem(node: $0) }
+            readOnlyFile = defaults.editProblem.flatMap { Self.file(for: $0, in: directories.user) }
+            // The same schemas stay the same rows.
+            if schemaItems.map(\.node) != defaults.schemaList.listItems {
+                schemaItems = defaults.schemaList.listItems.map { SchemaItem(node: $0) }
+            }
             pageSize = defaults.pageSize ?? Self.defaultPageSize
             hotkeys = defaults.switcherHotkeys
             switchKey = defaults.switchKey
@@ -105,19 +148,18 @@ final class DefaultsModel {
             loaded = nil
             loadError = Self.message(for: error)
             readOnlyReason = loadError
+            readOnlyFile = Self.file(for: error, in: directories.user)
         }
-        switch keptPage {
-        case .schemas:
-            (schemaItems, pageSize) = (kept.0, kept.1)
-        case .shortcuts:
-            (hotkeys, switchKey) = (kept.2, kept.3)
-        case nil:
-            break
+        for page in keptPages {
+            switch page {
+            case .schemas: (schemaItems, pageSize) = (kept.0, kept.1)
+            case .shortcuts: (hotkeys, switchKey) = (kept.2, kept.3)
+            }
+            editBases[page] = keptBases[page] ?? nil
         }
-        if let keptPage {
-            editBases[keptPage] = keptBase
-            if keptUnknown { unknownBases.insert(keptPage) }
-        }
+        unknownBases = keptUnknown
+        // The schemas selected now also have files.
+        stamps = stamps?.covering(files)
         overrides = SchemaCatalog.overrides(
             for: schemaItems.map(\.schemaID), userDirectory: directories.user, sharedDirectory: shared)
         emit(loadSummary)
@@ -320,7 +362,7 @@ final class DefaultsModel {
             "librime 正在忙，稍后再试。"
         case .syntaxError(let broken):
             // Its own file name: on 外观 it can be squirrel.custom.yaml.
-            "\(broken.name) \(broken.tabLine.map { "第 \($0) 行用了 Tab 缩进" } ?? "有语法错误")，整个文件没有生效，这里显示的是没有它时的设置。改好这个文件后，请重新打开中书设置。"
+            "\(broken.name) \(broken.tabLine.map { "第 \($0) 行用了 Tab 缩进" } ?? "有语法错误")，整个文件没有生效，这里显示的是没有它时的设置。改好这个文件后，点「重新读取」。"
         case .unsupportedLayout(let line, let reason):
             "\(file) 第 \(line) 行\(reason.title)，没法安全地修改。"
         case .unreadable:
@@ -335,6 +377,16 @@ final class DefaultsModel {
             "\(key) 部署后不是想要的值：想要 \(expected.summary)，实际是 \(actual.summary)。没有保存。"
         case .writeFailed(let reason):
             "写入失败：\(reason)"
+        }
+    }
+
+    /// The file that an error about reading or editing is about, if it is one
+    /// that the user can change.
+    static func file(for error: PatchSaveError, named name: String = "default.custom.yaml", in directory: URL) -> URL? {
+        switch error {
+        case .syntaxError(let broken): directory.appending(path: broken.name)
+        case .externalLink, .notUTF8, .unsupportedLayout: directory.appending(path: name)
+        default: nil
         }
     }
 

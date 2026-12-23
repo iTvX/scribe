@@ -10,11 +10,14 @@ struct SaveStatus: Equatable {
 }
 
 /// The bottom of an editing page: the outcome of the last save, and 撤销修改
-/// and 保存.
+/// and 保存; or why the page cannot be edited and what helps.
 struct SaveBar: View {
     var status: SaveStatus?
     var readOnlyReason: String?
+    /// The file that makes the page read-only.
+    var readOnlyFile: URL?
     var hasEdits: Bool
+    var reload: () -> Void = {}
     var revert: () -> Void
     var save: () -> Void
 
@@ -26,10 +29,10 @@ struct SaveBar: View {
     }
 
     /// 已保存 is about the last save, so it gives way to newer edits; an error
-    /// stays until the next save.
+    /// stays until the next save. Why nothing can be saved comes before both.
     var message: Message {
-        if let status, status.isError || !hasEdits { return .outcome(status) }
         if let readOnlyReason { return .readOnly(readOnlyReason) }
+        if let status, status.isError || !hasEdits { return .outcome(status) }
         return hasEdits ? .unsaved : .idle
     }
 
@@ -41,57 +44,97 @@ struct SaveBar: View {
         HStack(spacing: 12) {
             switch message {
             case .outcome(let status):
-                Label(status.message, systemImage: status.isError ? "exclamationmark.triangle.fill" : "checkmark.circle")
-                    .foregroundStyle(status.isError ? .red : .secondary)
-                    .textSelection(.enabled)
+                if status.isError {
+                    SettingsNotice(text: status.message, color: .red).textSelection(.enabled)
+                } else {
+                    Label(status.message, systemImage: "checkmark.circle")
+                        .foregroundStyle(SettingsStyle.secondary).textSelection(.enabled)
+                }
                 if status.isError, let file = status.file {
                     Button("在 Finder 中显示") {
                         NSWorkspace.shared.activateFileViewerSelecting([file])
                     }
+                    .fixedSize()
                 }
             case .readOnly(let reason):
-                Label(reason, systemImage: "lock")
-                    .foregroundStyle(.secondary)
+                SettingsNotice(text: reason).textSelection(.enabled)
             case .unsaved:
-                Label("有未保存的修改", systemImage: "circle.fill")
-                    .font(.callout).foregroundStyle(SettingsStyle.accent)
+                HStack(spacing: 7) {
+                    UnsavedDot().accessibilityHidden(true)
+                    Text("有未保存的修改")
+                }
             case .idle:
-                Text("修改后保存生效").font(.callout).foregroundStyle(.tertiary)
+                Text("修改后保存生效").foregroundStyle(SettingsStyle.secondary)
             }
             Spacer(minLength: 12)
-            Button("撤销修改", action: revert)
-                .disabled(!canRevert)
-            Button("保存") {
-                NSApp.keyWindow?.makeFirstResponder(nil)
-                save()
+            Group {
+                if case .readOnly = message {
+                    ReadOnlyButtons(file: readOnlyFile, reload: reload)
+                } else {
+                    Button("撤销修改", action: revert)
+                        .disabled(!canRevert)
+                    Button("保存") {
+                        NSApp.keyWindow?.makeFirstResponder(nil)
+                        save()
+                    }
+                    .settingsProminent()
+                    .keyboardShortcut("s")
+                    .disabled(!hasEdits)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut("s")
-            .disabled(!hasEdits || readOnlyReason != nil)
+            .controlSize(.large).fixedSize()
         }
-        .controlSize(.large)
-        .padding(.horizontal, 24).padding(.vertical, 14)
+        .font(.callout)
+        .inSettingsColumn()
+        .padding(.vertical, 12)
         .background(SettingsStyle.card)
+        .overlay(alignment: .top) { Rectangle().fill(SettingsStyle.line).frame(height: 1) }
+    }
+}
+
+/// What helps when a file keeps a page from being edited: changing it, then
+/// reading it again.
+private struct ReadOnlyButtons: View {
+    var file: URL?
+    var reload: () -> Void
+
+    var body: some View {
+        if let file {
+            Button("打开文件") { Self.open(file) }.help(file.displayPath)
+        }
+        Button("重新读取", action: reload)
+    }
+
+    /// In the default editor; in Finder where no app opens such a file.
+    static func open(_ file: URL) {
+        guard NSWorkspace.shared.urlForApplication(toOpen: file) != nil, NSWorkspace.shared.open(file) else {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            return
+        }
     }
 }
 
 extension SaveBar {
     init(model: DefaultsModel, page: DefaultsModel.Page) {
         self.init(
-            status: model.statuses[page], readOnlyReason: model.readOnlyReason, hasEdits: model.hasEdits(page),
-            revert: { model.revert(page) }, save: { model.save(page) })
+            status: model.statuses[page], readOnlyReason: model.readOnlyReason, readOnlyFile: model.readOnlyFile,
+            hasEdits: model.hasEdits(page), reload: model.reload, revert: { model.revert(page) }, save: { model.save(page) })
     }
 }
 
 /// Shown instead of a page that could not load.
 struct LoadErrorView: View {
     var message: String
+    var file: URL?
+    var reload: () -> Void
 
     var body: some View {
         ContentUnavailableView {
             Label("读不到设置", systemImage: "exclamationmark.triangle")
         } description: {
-            Text(verbatim: message)
+            Text(verbatim: message).foregroundStyle(SettingsStyle.secondary).textSelection(.enabled)
+        } actions: {
+            HStack(spacing: 10) { ReadOnlyButtons(file: file, reload: reload) }
         }
     }
 }

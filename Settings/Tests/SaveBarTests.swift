@@ -14,6 +14,9 @@ import Testing
         #expect(message(nil, hasEdits: true) == .unsaved)
         #expect(message(nil, hasEdits: false) == .idle)
         #expect(message(nil, readOnly: "只读", hasEdits: false) == .readOnly("只读"))
+        // It explains why the last save, or these edits, cannot be followed by another.
+        #expect(message(saved, readOnly: "只读", hasEdits: false) == .readOnly("只读"))
+        #expect(message(failed, readOnly: "只读", hasEdits: true) == .readOnly("只读"))
     }
 
     /// On the real pages, which use the same bar.
