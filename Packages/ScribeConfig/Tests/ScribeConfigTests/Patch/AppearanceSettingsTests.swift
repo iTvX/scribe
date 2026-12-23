@@ -22,6 +22,18 @@ struct AppearanceSettingsTests {
         return (shared, user)
     }
 
+    @Test func aCircularLinkIsNamed() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fileManager.removeItem(at: root) }
+        let (shared, user) = try Self.makeDirectories(in: root)
+        let link = user.appending(path: "loop")
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: user)
+        #expect(throws: PatchSaveError.deployFailed("配置目录包含循环链接：\(link.path)")) {
+            try AppearanceSettings.load(userDirectory: user, sharedDirectory: shared, schemaID: nil)
+        }
+    }
+
     @Test func loadsPreviewsAndExplains() throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)

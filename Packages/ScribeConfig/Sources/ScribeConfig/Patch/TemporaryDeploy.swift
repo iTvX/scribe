@@ -40,6 +40,9 @@ struct TemporaryDeploy {
                     try data.write(to: temporary.appending(path: file))
                 }
             }
+        } catch let error as PatchSaveError {
+            // It says why in its own words.
+            throw error
         } catch {
             throw .deployFailed(error.localizedDescription)
         }
