@@ -50,9 +50,9 @@ public struct AppearanceEditor: Sendable {
     public private(set) var newCopies: NewCopies?
     private var state: AppearanceState
     /// Whether dark mode is to have whatever theme is the light one. Kept
-    /// apart from the IDs, which are also the same for a moment when the user
+    /// apart from the state, where it also looks so for a moment when the user
     /// tries the dark theme as the light one.
-    private var followsLight: Bool
+    private var followsLight = false
     private let presets: [ThemeInfo]
     /// The copies made since the last save, as made, by ID.
     private var madeCopies: [String: ConfigNode] = [:]
@@ -68,7 +68,7 @@ public struct AppearanceEditor: Sendable {
         self.edits = edits
         presets = presetThemes(in: settings.squirrel)
         state = AppearanceState(settings: settings, edits: edits)
-        followsLight = state.darkID == nil || state.darkID == state.lightID
+        followsLight = state.followsLight && (edits.contains(Self.darkThemePath) || isFollowingWhenLoaded)
         refresh()
         for theme in themes where theme.isCopy && settings.scribe.node(at: "themes/\(theme.id)") == nil {
             guard let source = theme.copiedFrom, let name = theme.name else { continue }
@@ -147,8 +147,7 @@ public struct AppearanceEditor: Sendable {
     }
 
     private var isFollowingWhenLoaded: Bool {
-        let loaded = AppearanceState(settings: settings, edits: AppearanceEdits())
-        return loaded.darkID == nil || loaded.darkID == loaded.lightID
+        AppearanceState(settings: settings, edits: AppearanceEdits()).followsLight
     }
 
     private func canResetGeneral(_ path: String) -> Bool {
@@ -270,7 +269,7 @@ public struct AppearanceEditor: Sendable {
             edits.reset(path, loaded: settings)
             refresh()
             if path == Self.darkThemePath {
-                followsLight = state.darkID == nil || state.darkID == state.lightID
+                followsLight = state.followsLight
             } else if followsLight {
                 followLightTheme()
             }
@@ -331,9 +330,14 @@ public struct AppearanceEditor: Sendable {
     /// Without a `dark_theme` dark mode follows the light theme, unless
     /// squirrel.yaml sets color_scheme_dark, as rime-ice's does. Scribe's
     /// format has no way to unset that, so then `dark_theme` names the light
-    /// theme, and `selectTheme` moves it along.
+    /// theme, and `selectTheme` moves it along. A light theme with a dark
+    /// palette needs it as well, for the theme that comes after it.
     private mutating func followLightTheme() {
-        func follows() -> Bool { state.darkID == nil || state.darkID == state.lightID }
+        func follows() -> Bool {
+            // Back at how both were loaded, there is no edit.
+            state.followsLight || state.hasPaletteOfLight
+                && !edits.contains(Self.themePath) && !edits.contains(Self.darkThemePath)
+        }
         followsLight = true
         edits.drop(Self.darkThemePath)
         refresh()
@@ -522,7 +526,7 @@ public struct AppearanceEditor: Sendable {
             if state.darkID == id { followLightTheme() }
         }
         // Copies of both palettes of one theme are that one theme again.
-        if state.darkID == state.lightID { followLightTheme() }
+        if state.followsLight { followLightTheme() }
     }
 
     // MARK: - Saving

@@ -264,6 +264,39 @@ struct LooksModelTests {
         }
     }
 
+    /// Scribe's own themes have both palettes, Max's skins are one each: the
+    /// light skin must not end up in dark mode too.
+    @Test(arguments: LooksSample.allCases, ["scribe_vermilion", "scribe_pale", "scribe_blue"])
+    func goingBackFromAThemeOfScribeChangesNothing(_ sample: LooksSample, _ theme: String) throws {
+        let untouched = try LooksFixture(sample).model()
+        let (light, dark) = (untouched.lightThemeID, untouched.darkThemeID)
+        for isHandedOver in [false, true] {
+            let fixture = try LooksFixture(sample)
+            let first = fixture.model()
+            first.selectTheme(theme)
+            #expect(first.darkThemeID == nil)
+            if !isHandedOver { first.save() }
+            func goBack(_ change: (LooksModel) -> Void) throws {
+                var model = fixture.model()
+                if isHandedOver { try model.restore(#require(first.draft())) }
+                change(model)
+                #expect(model.darkThemeID == dark)
+                #expect(model.preview == untouched.preview)
+                guard model.hasEdits else { return }
+                model.save()
+                model = fixture.model()
+                #expect(model.preview == untouched.preview)
+                #expect(try !fixture.text("scribe.custom.yaml").contains("dark_theme"))
+                // The next way starts from Scribe's theme again.
+                model.selectTheme(theme)
+                model.save()
+            }
+            try goBack { $0.selectTheme(light) }
+            // Max's own scribe.custom.yaml chooses the theme itself.
+            if sample != .maxScribe { try goBack { $0.reset(LooksModel.themePath) } }
+        }
+    }
+
     @Test func rowsTheSchemaDecidesSayWhy() throws {
         let fixture = try LooksFixture(files: [
             "build/styled.schema.yaml": "schema:\n  schema_id: styled\nstyle:\n  font_point: 20\n  color_scheme: aqua\n",

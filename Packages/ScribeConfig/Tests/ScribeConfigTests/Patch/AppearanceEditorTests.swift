@@ -37,6 +37,11 @@ struct AppearanceEditorTests {
         return self.editor(schemaStyle: editor.settings.schemaStyle, entries: entries)
     }
 
+    /// The editor in the window that an update opens again.
+    static func reopened(_ editor: AppearanceEditor) -> AppearanceEditor {
+        AppearanceEditor(settings: editor.settings, edits: editor.edits)
+    }
+
     private func expectSame(_ a: AppearanceEditor, _ b: AppearanceEditor, sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(a.edits == b.edits, sourceLocation: sourceLocation)
         #expect(a.newCopies == b.newCopies, sourceLocation: sourceLocation)
@@ -408,11 +413,12 @@ struct AppearanceEditorTests {
         #expect(editor.darkThemeID == nil)
         #expect(editor.appearance.dark?.colorSchemeID == "light")
         #expect(!editor.row("appearance/dark_theme").isEdited)
-        // With a dark palette of its own nothing needs to be written.
+        // Its own dark palette shows either way, but only `dark_theme` says
+        // that the next theme is for dark mode too.
         editor.selectTheme("wechat")
         #expect(editor.appearance.dark?.colorSchemeID == "wechat:dark")
         editor = Self.saved(editor)
-        #expect(editor.settings.customKeys == ["appearance/theme", "themes/wechat"])
+        #expect(editor.settings.customKeys == ["appearance/dark_theme", "appearance/theme", "themes/wechat"])
         editor.selectTheme("native")
         #expect(editor.appearance.dark?.isNative == true)
         // A copy keeps following, and another dark theme ends it.
@@ -431,8 +437,66 @@ struct AppearanceEditorTests {
         var editor = Self.editor()
         editor.selectTheme("dark")
         #expect(editor.darkThemeID == "dark")
-        editor.selectTheme("plain")
-        #expect(editor.appearance.dark?.colorSchemeID == "dark")
+        for var editor in [editor, Self.saved(editor), Self.reopened(editor)] {
+            #expect(editor.darkThemeID == "dark")
+            editor.selectTheme("plain")
+            #expect(editor.appearance.dark?.colorSchemeID == "dark")
+        }
+    }
+
+    /// A theme with its own dark palette takes both looks over. That is no
+    /// wish for dark mode to have whatever theme comes next.
+    @Test func leavingAThemeWithBothPalettesBringsTheOldDarkThemeBack() {
+        let original = Self.editor(entries: ["themes/wechat": Self.wechat])
+        var chosen = original
+        chosen.selectTheme("wechat")
+        for editor in [chosen, Self.saved(chosen), Self.reopened(chosen)] {
+            #expect(editor.darkThemeID == nil)
+            #expect(editor.appearance.dark?.colorSchemeID == "wechat:dark")
+            var back = editor
+            back.selectTheme("light")
+            #expect(back.appearance == original.appearance)
+            #expect(back.darkThemeID == "dark")
+            #expect(Self.saved(back).appearance == original.appearance)
+            back = editor
+            back.reset("appearance/theme")
+            #expect(back.appearance == original.appearance)
+            #expect(Self.saved(back).settings.customKeys == ["themes/wechat"])
+        }
+        // Another dark theme and back is no edit, but 跟随浅色主题 was chosen.
+        chosen = Self.saved(chosen)
+        chosen.selectDarkTheme("plain")
+        chosen.selectDarkTheme(nil)
+        #expect(chosen.edits.isEmpty)
+        chosen.selectTheme("light")
+        #expect(chosen.darkThemeID == nil)
+        #expect(chosen.appearance.dark?.colorSchemeID == "light")
+        // Instead of a saved dark theme it is an edit, and stays chosen.
+        chosen.selectTheme("wechat")
+        chosen.selectDarkTheme("plain")
+        chosen = Self.saved(chosen)
+        chosen.selectDarkTheme(nil)
+        #expect(chosen.appearance.dark?.colorSchemeID == "wechat:dark")
+        chosen = Self.saved(chosen)
+        #expect(chosen.edits.isEmpty)
+        chosen.selectTheme("light")
+        #expect(chosen.appearance.dark?.colorSchemeID == "light")
+    }
+
+    /// Its copy has the dark palette too, and goes back to the theme alone.
+    @Test func deletingACopyOfAThemeWithBothPalettesDoesNotMakeDarkModeFollow() {
+        let original = Self.editor(entries: ["themes/wechat": Self.wechat])
+        var editor = original
+        editor.selectTheme("wechat")
+        editor = Self.saved(editor)
+        let theme = editor
+        editor.set(Self.fontSize, to: "25")
+        editor = Self.saved(editor)
+        editor.deleteCopy(editor.lightThemeID)
+        #expect(editor.appearance == theme.appearance)
+        #expect(Self.saved(editor).settings.customKeys == ["appearance/theme", "themes/wechat"])
+        editor.selectTheme("light")
+        #expect(editor.appearance == original.appearance)
     }
 
     @Test func whatTheSchemaDecidesIsLocked() {

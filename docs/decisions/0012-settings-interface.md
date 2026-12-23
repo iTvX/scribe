@@ -41,7 +41,7 @@
 - 副本里的“恢复默认”回到原主题的值，原主题没设的回到通用值。通用项的“恢复默认”删掉 `scribe.custom.yaml` 里这一项；外层还有 `appearance` 这样的整项时，露出的是整项里的值，预览按这个算。
 - 当前方案的 `style` 设了某一项或指定了主题，而且这一页改不过它时，这一行锁住并说明是哪个方案。主题自己的值盖过方案的 `style`，所以主题或副本设了的项不锁。
 
-深色主题的“跟随浅色主题”：没有 `appearance/dark_theme` 时，`squirrel.yaml` 的 `color_scheme_dark` 仍然起作用（雾凇拼音就设了）。中书的格式没法写“不设置”，所以这时把 `dark_theme` 写成浅色主题的 ID，浅色主题再换时一起换；重新打开后两者相同就显示为跟随。
+深色主题的“跟随浅色主题”：没有 `appearance/dark_theme` 时，`squirrel.yaml` 的 `color_scheme_dark` 仍然起作用（雾凇拼音就设了）。中书的格式没法写“不设置”，所以这时把 `dark_theme` 写成浅色主题的 ID，浅色主题再换时一起换；重新打开后两者相同就显示为跟随。浅色主题自带深色配色，或者选的正好是 `squirrel.yaml` 的深色主题时，两者没有写 `dark_theme` 也相同，但这不算选了跟随：换回原来的浅色主题，`squirrel.yaml` 的深色主题也回来。
 
 页面读的内容每次修改只算一次，存在 `LooksModel` 里；主题缩略图在后台计算，只换主题时不用重算。`LooksMeasurements` 测量一次修改占用主线程多久，设 `TEST_RUNNER_SCRIBE_MEASURE=1` 才运行。2026-12-23 在 Release 构建里用雾凇拼音的配置测，从 200 毫秒左右降到 4 毫秒以下。
 
