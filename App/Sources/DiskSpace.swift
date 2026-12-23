@@ -14,8 +14,8 @@ struct DiskSpace {
         /// LevelDB writes up to 4 MB at a time and merges files of 2 MB.
         case run
         /// Deploy, or sync: compile dictionaries, or write every learned
-        /// word out as text. All of rime-ice compiles to 58 MB, and a compile
-        /// with 50 MB fails; this leaves room for larger dictionaries.
+        /// word out as text. All of rime-ice compiles to about 70 MB, and a
+        /// compile with 50 MB fails; this leaves room for larger dictionaries.
         case deploy
 
         var bytes: Int64 {
