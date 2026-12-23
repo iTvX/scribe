@@ -597,7 +597,7 @@ extension RecoveryTests {
     }
 }
 
-@MainActor private final class SessionFixture {
+@MainActor final class SessionFixture {
     let engine = LibrimeEngine.shared
     let panel = RecordingPanel()
     let status = ModeStatusItem()
@@ -610,6 +610,10 @@ extension RecoveryTests {
     })
     let directory = FileManager.default.temporaryDirectory.appending(path: "scribe-session-\(UUID().uuidString)")
     private var clients: [Client] = []
+    /// What the service told the user, in order.
+    var told: [DeployMessage] = []
+
+    var user: URL { directory.appending(path: "user") }
 
     struct Client {
         let adapter: InputAdapter
@@ -665,6 +669,8 @@ extension RecoveryTests {
         """.appending(variants.keys.sorted().map { "  - schema: \($0)\n" }.joined())
             .write(to: shared.appending(path: "default.yaml"), atomically: true, encoding: .utf8)
         engine.notificationHandler = nil
+        // A test process has no notification center.
+        service.post = { [weak self] in self?.told.append($0) }
         let configuration = RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user,
                                               minimumLogLevel: 2, appName: "rime.scribe-state-tests")
         // Reloads and restarts use these directories too, never the user's own.
@@ -710,6 +716,25 @@ extension RecoveryTests {
         }
     }
 
+    func write(_ text: String, to name: String) throws {
+        try text.write(to: user.appending(path: name), atomically: true, encoding: .utf8)
+    }
+
+    /// Lets the service hear from librime, but not about the deploy above.
+    func connect() async {
+        await settle()
+        service.connectEngine()
+    }
+
+    /// Lets librime finish and its notifications, which come through the main
+    /// queue, arrive.
+    func settle() async {
+        engine.joinMaintenance()
+        for _ in 0..<50 {
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        }
+    }
+
     func close() {
         for client in clients { client.adapter.close() }
         engine.notificationHandler = nil
@@ -731,7 +756,7 @@ private func chordSchema(_ schema: String) -> String {
     """
 }
 
-@MainActor private final class RecordingPanel: FrontendPanel {
+@MainActor final class RecordingPanel: FrontendPanel {
     var appearance = Appearance(light: Theme(), dark: nil)
     weak var delegate: (any CandidatePanelDelegate)?
     var visible = false
@@ -743,7 +768,7 @@ private func chordSchema(_ schema: String) -> String {
     func showStatus(_ message: String, near caretRect: NSRect) { messages.append(message); visible = true }
 }
 
-@MainActor private final class RecordingClient: TextClient {
+@MainActor final class RecordingClient: TextClient {
     let bundleIdentifier: String
     var marked = MarkedText.empty
     var commits: [String] = []

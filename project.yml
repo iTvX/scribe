@@ -152,6 +152,7 @@ targets:
       - path: App/Sources/ScribeInputController.swift
       - path: App/Sources/IMKTextClient.swift
       - path: App/Sources/Command.swift
+      - path: App/Sources/DeployCheck.swift
       - path: App/Sources/DeployMessage.swift
       - path: App/Sources/DistributedObserver.swift
       - path: App/Sources/DistributionIdentity.swift
@@ -194,6 +195,7 @@ targets:
       - path: App/Sources/FrontendConfig.swift
       - path: App/Sources/LaunchGuard.swift
       - path: App/Sources/MaintenanceQueue.swift
+      - path: App/Sources/DeployCheck.swift
       - path: App/Sources/DeployMessage.swift
       - path: App/Sources/RunLoopChordTimer.swift
       - path: App/Sources/Log.swift

@@ -34,7 +34,10 @@ extension RimeService: MaintenanceEngine {
     func reloadFrontend() {
         guard engine.isRunning else { return reload() }
         Log.app.notice("Reloading squirrel.yaml and scribe.yaml")
+        let check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine, frontendOnly: true)
         FrontendConfig.deploy(engine)
+        let ignored = check.ignoredFiles()
+        if !ignored.isEmpty { tell(.ignoredFiles(ignored)) }
         loadAppearance()
         modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
         // report_as_squirrel takes a restart of librime.
@@ -46,6 +49,7 @@ extension RimeService: MaintenanceEngine {
     func startSync() -> Bool {
         Log.app.notice("Syncing user data")
         finishCompositionBeforeDroppingSessions()
+        deployCheck = nil
         return engine.syncUserData()
     }
 }
@@ -68,6 +72,9 @@ final class RimeService {
     private let isDark: () -> Bool
     private var appearanceObservation: NSKeyValueObservation?
     private var lastIsDark: Bool?
+
+    /// Posts a notification. Tests, which have no notification center, record them.
+    var post: (DeployMessage) -> Void = { $0.post() }
 
     private lazy var maintenance = MaintenanceQueue(engine: self)
     /// Checks for finished maintenance while tasks wait in the queue.
@@ -107,30 +114,7 @@ final class RimeService {
         modeStatusItem.isScribeCurrent = InputSourceInstaller(system: CarbonInputSources()).isScribeCurrent
         // Install routing even when the crash guard defers engine startup:
         // the user's later Redeploy must still receive completion and state.
-        engine.notificationHandler = { [weak self] notification in
-            guard let self else { return }
-            Self.log(notification)
-            switch notification.type {
-            case "deploy":
-                if notification.value != "start" {
-                    // librime reports the result just before its maintenance
-                    // thread ends; wait for it, or the settings and themes
-                    // below would be skipped as still in maintenance.
-                    self.engine.joinMaintenance()
-                }
-                DeployMessage(event: notification.value)?.post()
-                self.resumeMaintenance()
-                if notification.value != "start" {
-                    self.updateIdentity()
-                    // Schemas, and their styles, are deployed now.
-                    self.loadAppearance()
-                }
-            case "option", "schema", "property":
-                self.announce(notification)
-            default:
-                break
-            }
-        }
+        connectEngine()
         if launchGuard.isRelaunchTooSoon(now: now) {
             Log.app.fault("Relaunched within two seconds; starting without Rime")
             let message = Bundle.main.localizedString(forKey: LaunchGuard.warningKey, value: nil, table: nil)
@@ -142,10 +126,77 @@ final class RimeService {
         candidatePanel.prepare()
     }
 
+    /// Takes librime's notifications.
+    func connectEngine() {
+        engine.notificationHandler = { [weak self] in self?.handle($0) }
+    }
+
+    private func handle(_ notification: RimeNotification) {
+        Self.log(notification)
+        switch notification.type {
+        case "deploy":
+            if notification.value != "start" {
+                // librime reports the result just before its maintenance
+                // thread ends; wait for it, or the settings and themes
+                // below would be skipped as still in maintenance.
+                engine.joinMaintenance()
+            }
+            reportDeploy(notification.value)
+            resumeMaintenance()
+            if notification.value != "start" {
+                updateIdentity()
+                // Schemas, and their styles, are deployed now.
+                loadAppearance()
+            }
+        case "option", "schema", "property":
+            announce(notification)
+        default:
+            break
+        }
+    }
+
+    /// Tells the user how a deploy went: what librime says, unless it left a
+    /// broken file out.
+    private func reportDeploy(_ event: String) {
+        guard let message = DeployMessage(event: event) else { return }
+        let ignored = message == .success ? deployCheck?.ignoredFiles() ?? [] : []
+        tell(ignored.isEmpty ? message : .ignoredFiles(ignored))
+    }
+
+    /// What the last deploy may have ignored; nil after a sync.
+    private var deployCheck: DeployCheck?
+
+    /// Posts a message, and shows one the user must not miss near the caret
+    /// too, now or when they next use Scribe.
+    private func tell(_ message: DeployMessage) {
+        post(message)
+        notice = message.notice(Bundle.main.localized)
+        showNoticeSoon()
+    }
+
+    /// Shown once, as soon as a client is active.
+    private var notice: String?
+
+    /// Not at once: a client that is being activated cannot show it yet.
+    private func showNoticeSoon() {
+        guard notice != nil else { return }
+        DispatchQueue.main.async { [weak self] in self?.showNotice() }
+    }
+
+    private func showNotice() {
+        guard let notice, let activeAdapter, let client = adapters.first(where: { $0.adapter === activeAdapter }) else { return }
+        self.notice = nil
+        client.showStatus(notice)
+    }
+
+    // MARK: Configuration
+
     /// Starts maintenance, deploying the frontend's config files on the way,
     /// and reads them again.
     func startMaintenance(fullCheck: Bool) {
+        let check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine)
         let started = FrontendConfig.startMaintenance(engine, fullCheck: fullCheck)
+        deployCheck = started ? check : nil
         settings = ScribeSettings.load(from: engine)
         modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
         if !started {
@@ -216,7 +267,9 @@ final class RimeService {
         finishCompositionBeforeDroppingSessions()
         engine.stop()
         engine.start(engineConfiguration())
+        let earlier = deployCheck
         startMaintenance(fullCheck: false)
+        if let earlier { deployCheck?.include(earlier) }
     }
 
     /// Where librime runs: the user's directories, with the distribution the
@@ -337,6 +390,7 @@ final class RimeService {
         lastIsDark = isDark()
         configure(adapter, schemaID: adapter.currentSchemaID ?? "")
         updateModeIndicator(adapter)
+        showNoticeSoon()
     }
 
     private func deactivated(_ adapter: InputAdapter) {
@@ -462,7 +516,8 @@ final class RimeService {
     }
 
     func makeAdapter() -> InputAdapter {
-        let adapter = InputAdapter(session: InputSession(engine: engine, chordTimer: RunLoopChordTimer()), candidates: candidatePanel)
+        let session = InputSession(engine: engine, chordTimer: RunLoopChordTimer())
+        let adapter = InputAdapter(session: session, candidates: candidatePanel)
         adapter.configuration = configuration
         adapter.canPresent = { [weak self, weak adapter] in
             guard let self, let adapter else { return false }
@@ -491,12 +546,16 @@ final class RimeService {
             // only; a nested refresh would reorder or lose those actions.
             self?.configure(adapter, schemaID: schemaID)
         }
-        adapters.append(WeakAdapter(adapter: adapter))
+        adapters.append(WeakAdapter(adapter: adapter) { [weak session] message in
+            session?.onAsyncActions?([.showStatus(message)])
+        })
         return adapter
     }
 
     private struct WeakAdapter {
         weak var adapter: InputAdapter?
+        /// Shows a message near the caret of the adapter's client.
+        let showStatus: (String) -> Void
     }
 
     /// Every client's adapter, for routing notifications to their sessions.

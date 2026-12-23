@@ -9,4 +9,9 @@
 "deploy_start" = "Deploying Rime…";
 "deploy_success" = "Scribe is ready.";
 "deploy_failure" = "Deploying failed. See the logs.";
+"ignored_files" = "Part of your configuration was ignored";
+"ignored_files_detail" = "Nothing in %@ took effect, because of a syntax error.";
+"ignored_file_tab" = " Line %2$@ of %1$@ is indented with a tab.";
+"ignored_file_in_trash" = " %@ is now in the trash folder.";
+"name_separator" = ", ";
 "update_available" = "Version %@ is ready to install. Click to see what's new.";
