@@ -6,7 +6,7 @@
 enum ThemeCopy {
     /// Set to true in every copy, since 0.2.0.
     static let markKey = "settings_customized"
-    /// The ID of the original, which copies made before 0.2.9 lack.
+    /// The ID of the original, which copies made before 0.3.0 lack.
     static let sourceKey = "settings_copied_from"
 
     /// An unused ID and name for a copy of `original`: "wechat_custom" and
@@ -40,7 +40,7 @@ enum ThemeCopy {
         return isUnique ? String(name) : theme.name ?? theme.id
     }
 
-    /// The original of a copy made before 0.2.9, by its name: "我的浅色 · X"
+    /// The original of a copy made before 0.3.0, by its name: "我的浅色 · X"
     /// or "我的深色 · X", where X is the original's name, or its ID without one.
     static func olderOriginal(of name: String?, among themes: [ThemeInfo]) -> (theme: ThemeInfo, fromDarkPalette: Bool)? {
         for (prefix, isDark) in [("我的浅色 · ", false), ("我的深色 · ", true)] {

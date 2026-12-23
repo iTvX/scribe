@@ -411,7 +411,7 @@ public struct AppearanceEditor: Sendable {
             guard state.scribe.string(at: "themes/\(id)/\(ThemeCopy.sourceKey)") == nil,
                   let older = ThemeCopy.olderOriginal(of: info.name, among: themes), older.theme.origin == .scribe
             else { return theme }
-            // A copy from before 0.2.9 is of one palette, with the values of both levels.
+            // A copy from before 0.3.0 is of one palette, with the values of both levels.
             return ScribeConfigSource(scribe: ConfigNode.map(["themes": .map([source: theme])])).squirrelConfig
                 .node(at: "preset_color_schemes/\(source)\(older.fromDarkPalette ? ":dark" : "")").flatMap(ThemeCopy.theme(fromPreset:))
         }
@@ -566,7 +566,7 @@ public struct AppearanceEditor: Sendable {
         settings.customText = text
     }
 
-    /// Makes edits of a window before 0.2.9 what this one would have made of
+    /// Makes edits of a window before 0.3.0 what this one would have made of
     /// them. Those wrote single values into copies, and edits of a key that
     /// the theme sets had no effect: they get their copy now, unless the
     /// copy that is selected was given another value, which is what showed.

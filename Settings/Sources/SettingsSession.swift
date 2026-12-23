@@ -41,7 +41,7 @@ struct SettingsFieldDraft: Codable, Equatable {
 }
 
 struct LooksDraft: Codable, Equatable {
-    /// Edits as `AppearanceEditor` makes them. Drafts from before 0.2.9 have
+    /// Edits as `AppearanceEditor` makes them. Drafts from before 0.3.0 have
     /// no format: some of their edits could not show, and single values of
     /// copies were edits of their own.
     static let currentFormat = 2
