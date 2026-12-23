@@ -61,8 +61,10 @@ public final class CandidatePanel {
     }
 
     /// Allocate the hidden window when the input method starts, so its first
-    /// key does not have to create an AppKit window and backing layers.
+    /// key does not have to create an AppKit window and backing layers, and
+    /// find out what fonts are installed.
     public func prepare() {
+        CandidatePreview.prepareFonts()
         _ = window
     }
 

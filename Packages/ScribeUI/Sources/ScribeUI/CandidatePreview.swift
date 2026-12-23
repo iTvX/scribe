@@ -16,10 +16,21 @@ public enum CandidatePreview {
         render(PanelContent(nil, statusMessage: status), theme: theme, isDark: isDark, scale: scale)
     }
 
-    /// Whether the window finds a font for one name of `font_face`. A name it
-    /// does not find is passed over; with none found it uses the system's font.
+    /// The PostScript name of the font that the window finds for one name of
+    /// `font_face`. A name it does not find is passed over; with none found it
+    /// uses the system's font.
+    public nonisolated static func fontName(for face: FontFace) -> String? {
+        PanelTheme.font(ThemeFont(faces: [face]))?.fontName
+    }
+
+    /// Whether the window finds a font for one name of `font_face`.
     public nonisolated static func findsFont(_ face: FontFace) -> Bool {
-        PanelTheme.font(ThemeFont(faces: [face])) != nil
+        fontName(for: face) != nil
+    }
+
+    /// Finds out what fonts are installed ahead of the first picture.
+    public nonisolated static func prepareFonts() {
+        Task.detached(priority: .userInitiated) { _ = InstalledFontNames.shared.contains("") }
     }
 
     /// How much of the picture's leading edge, or of its top with vertical

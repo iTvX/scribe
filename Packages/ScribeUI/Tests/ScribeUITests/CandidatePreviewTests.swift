@@ -48,5 +48,31 @@ import Testing
         #expect(finds("PingFang SC, PingFangSC-Regular,Helvetica-Bold") == [true, true, true])
         // The name in the font menu of a Chinese system is not one of them.
         #expect(finds("苹方,没有这个字体,No Such Font-Bold") == [false, false, false])
+        #expect(CandidatePreview.fontName(for: FontFace(name: "PingFang SC")) == "PingFangSC-Regular")
+    }
+
+    /// Each picture used to leave a text view behind.
+    @Test func picturesTakeNoMemoryForGood() {
+        func footprint() -> Double {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            _ = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return Double(info.phys_footprint) / 1e6
+        }
+        func draw(_ count: Int) {
+            for step in 0..<count {
+                autoreleasepool {
+                    var theme = Fixtures.wechatLight
+                    theme.candidateFont.pointSize = Double(12 + step % 10)
+                    _ = CandidatePreview.render(Fixtures.pinyinPage, theme: theme, isDark: false)
+                }
+            }
+        }
+        draw(100)
+        let before = footprint()
+        draw(600)
+        #expect(footprint() - before < 8)
     }
 }

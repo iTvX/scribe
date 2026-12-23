@@ -14,6 +14,10 @@ enum PanelRenderer {
     /// The reference screen: a 1440×900 display.
     nonisolated static let referenceScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
 
+    /// One view for every picture: a text view with TextKit 2 is never freed,
+    /// so one per picture took more memory with every edit in the settings.
+    private static let view = PanelView()
+
     /// The panel for `content`, or nil when it has nothing to show. `scale`
     /// is pixels per point.
     static func render(
@@ -24,7 +28,6 @@ enum PanelRenderer {
         scale: CGFloat = 2
     ) -> CGImage? {
         guard let text = PanelText(content, theme: theme) else { return nil }
-        let view = PanelView()
         view.appearance = appearance
         let sizing = view.update(text, theme: theme, screen: screen)
         let viewSize = PanelView.viewSize(for: sizing.size, vertical: theme.vertical)
