@@ -9,9 +9,9 @@ import ScribeConfig
 struct DeployCheck {
     private let directory: URL
     private let engine: LibrimeEngine
-    private let frontendOnly: Bool
+    private var frontendOnly: Bool
     /// The configs besides the schemas.
-    private let configs: [String]
+    private var configs: [String] { (frontendOnly ? [] : ["default"]) + ["squirrel", "scribe"] }
     /// The user's own default.yaml, squirrel.yaml and scribe.yaml that were
     /// broken when the deploy started. librime finds no version in such a
     /// file, takes it for an outdated copy and moves it to `trash`.
@@ -23,7 +23,7 @@ struct DeployCheck {
         directory = userDirectory
         self.engine = engine
         self.frontendOnly = frontendOnly
-        configs = (frontendOnly ? [] : ["default"]) + ["squirrel", "scribe"]
+        brokenAtStart = []
         brokenAtStart = configs.compactMap {
             BrokenConfigFile(named: "\($0).yaml", in: userDirectory, engine: engine)
         }
@@ -32,7 +32,17 @@ struct DeployCheck {
     /// Adds what a deploy just before this one may have moved to `trash`,
     /// where this one no longer sees it.
     mutating func include(_ earlier: DeployCheck) {
+        frontendOnly = frontendOnly && earlier.frontendOnly
         brokenAtStart += earlier.brokenAtStart.filter { file in !brokenAtStart.contains { $0.name == file.name } }
+    }
+
+    /// Just squirrel.yaml and scribe.yaml, for when librime found nothing to
+    /// deploy itself.
+    var ofFrontend: DeployCheck {
+        var check = self
+        check.frontendOnly = true
+        check.brokenAtStart.removeAll { $0.name == "default.yaml" }
+        return check
     }
 
     /// What the deploy ignored, once it is done.

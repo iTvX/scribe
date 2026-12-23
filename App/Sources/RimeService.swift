@@ -49,7 +49,7 @@ extension RimeService: MaintenanceEngine {
         Log.app.notice("Reloading squirrel.yaml and scribe.yaml")
         let check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine, frontendOnly: true)
         FrontendConfig.deploy(engine)
-        _ = tellIgnoredFiles(check.ignoredFiles())
+        reportFrontend(check)
         loadAppearance()
         modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
         // report_as_squirrel takes a restart of librime.
@@ -203,25 +203,43 @@ final class RimeService {
     /// disk got in its way or it left a broken file out.
     private func report(_ event: String, of task: Underway?) {
         guard let message = DeployMessage(event: event) else { return }
+        guard message != .start else { return tell(message) }
+        // A sync leaves nothing out itself.
+        let check = task?.check ?? earlierCheck
+        earlierCheck = isFollowed ? check : nil
         // Without a task it is a user dictionary that librime could not
         // repair: nobody waits for that deploy, and its words may be gone.
         if message == .failure, let task, !hasRoom(for: .deploy) {
+            earlierCheck = check
             if case .sync = task { return postpone(.sync) }
             return postpone(.reload)
         }
-        if message == .success, tellIgnoredFiles(task?.check?.ignoredFiles() ?? ignoredBeforeSync) { return }
+        if message == .success, let check, tellIgnoredFiles(of: check) { return }
         tell(message)
     }
 
-    /// What a deploy ignored that a sync comes right after, as after an
-    /// import. The sync's 部署完成 would replace the message, so it is told
-    /// again then.
-    private var ignoredBeforeSync: [DeployMessage.IgnoredFile] = []
+    /// Deploying just squirrel.yaml and scribe.yaml is quiet, unless one of
+    /// them is broken.
+    private func reportFrontend(_ check: DeployCheck) {
+        var check = check
+        let isBroken = !check.ignoredFiles().isEmpty
+        if let earlierCheck { check.include(earlierCheck) }
+        earlierCheck = isFollowed ? check : nil
+        if isBroken { _ = tellIgnoredFiles(of: check) }
+    }
+
+    /// What was deployed right before the deploy or sync that runs or waits
+    /// now. Each message replaces the one before, so the last one has to name
+    /// the broken files of all.
+    private var earlierCheck: DeployCheck?
+
+    private var isFollowed: Bool {
+        !maintenance.pending.isEmpty || !underway.isEmpty
+    }
 
     /// False if there are none.
-    private func tellIgnoredFiles(_ files: [DeployMessage.IgnoredFile]) -> Bool {
-        let isSyncNext = maintenance.pending.contains(.sync) || !underway.isEmpty
-        ignoredBeforeSync = isSyncNext ? files : []
+    private func tellIgnoredFiles(of check: DeployCheck) -> Bool {
+        let files = check.ignoredFiles()
         guard !files.isEmpty else { return false }
         tell(.ignoredFiles(files))
         return true
@@ -229,7 +247,7 @@ final class RimeService {
 
     /// Starts librime, if the disk has room for it. With `deploying` it then
     /// deploys if the user's files changed, if there is room for that too.
-    func startEngine(deploying: Bool, after earlier: DeployCheck? = nil) {
+    func startEngine(deploying: Bool) {
         guard hasRoom(for: .run) else {
             isStartPostponed = true
             Log.app.error("The disk is full; not starting librime")
@@ -245,7 +263,7 @@ final class RimeService {
         let removed = canDeploy ? BuildFolder.removeEmptyBinaries(in: configuration.userDataDirectory) : []
         engine.start(configuration)
         if canDeploy, deploying || !removed.isEmpty {
-            startMaintenance(fullCheck: !removed.isEmpty, after: earlier)
+            startMaintenance(fullCheck: !removed.isEmpty)
         } else if deploying {
             // The last deploy's files still work.
             loadAppearance()
@@ -340,19 +358,30 @@ final class RimeService {
     // MARK: Configuration
 
     /// Starts maintenance, deploying the frontend's config files on the way,
-    /// and reads them again. `earlier` is the check of a deploy it follows at
-    /// once, whose message its own replaces.
-    func startMaintenance(fullCheck: Bool, after earlier: DeployCheck? = nil) {
+    /// and reads them again.
+    func startMaintenance(fullCheck: Bool) {
         var check = DeployCheck(userDirectory: engineConfiguration().userDataDirectory, engine: engine)
-        if let earlier { check.include(earlier) }
+        // The one before may have ended without having been reported yet.
+        let earlier = ([earlierCheck] + underway.map(\.check)).compactMap { $0 }
+        earlier.forEach { check.include($0) }
         let started = FrontendConfig.startMaintenance(engine, fullCheck: fullCheck) {
             settings = ScribeSettings.load(from: engine)
             modeStatusItem.isEnabled = settings?.showsStatusIcon ?? true
         }
         if started {
             underway.append(.deploy(check))
+            earlierCheck = nil
         } else {
+            // Nothing to do for librime, and no event from it, but the
+            // frontend's files were deployed.
             loadAppearance()
+            // After another deploy, its message still stands.
+            if earlier.isEmpty {
+                check = check.ofFrontend
+                _ = tellIgnoredFiles(of: check)
+            }
+            earlierCheck = isFollowed ? check : nil
+            updateIdentity(after: check)
         }
     }
 
@@ -424,7 +453,8 @@ final class RimeService {
         self.identity = identity
         finishCompositionBeforeDroppingSessions()
         engine.stop()
-        startEngine(deploying: true, after: check)
+        if let check { earlierCheck = check }
+        startEngine(deploying: true)
     }
 
     /// Where librime runs: the user's directories, with the distribution the

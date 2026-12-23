@@ -155,21 +155,105 @@ extension RecoveryTests {
         #expect(fixture.told == [.start, .success])
     }
 
-    /// The next deploy can start before the result of the last one is
-    /// handled, which must not lose what only the last one knew.
-    @Test func eachDeployReportsItsOwnFiles() async throws {
+    /// 重新部署 chosen twice, or by Scribe Settings during a deploy. The file is
+    /// in `trash` once the first has run, and the last message is what stays.
+    /// The second can also start before the first one's result is handled.
+    @Test(arguments: [false, true])
+    func aDeployRightBehindAnotherRepeatsWhatItIgnored(startsEarly: Bool) async throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }
         await fixture.connect()
         try fixture.write("config_version: '9'\n  menu: {page_size: 8}\n", to: "default.yaml")
         fixture.service.request(.reload)
-        fixture.engine.joinMaintenance()
+        if startsEarly { fixture.engine.joinMaintenance() }
+        fixture.service.request(.reload)
+        await fixture.wait { fixture.told.count == 4 }
+        let ignored = DeployMessage.ignoredFiles([.init(file: BrokenConfigFile(name: "default.yaml"), isInTrash: true)])
+        #expect(fixture.told == [.start, ignored, .start, ignored])
+
+        // One that nobody asked for before says how it went itself.
+        fixture.told = []
         fixture.service.request(.reload)
         await fixture.settle()
+        #expect(fixture.told == [.start, .success])
+    }
+
+    /// Saving 外观 between the two parts of an import.
+    @Test(arguments: [false, true])
+    func aSyncRepeatsWhatTheDeployIgnoredAfterAFrontendReloadToo(frontendIsBroken: Bool) async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        try fixture.write(Self.broken, to: "default.custom.yaml")
+        if frontendIsBroken { try fixture.write(Self.broken, to: "scribe.custom.yaml") }
+        let ignored = DeployMessage.ignoredFiles((["default"] + (frontendIsBroken ? ["scribe"] : [])).map {
+            .init(file: BrokenConfigFile(name: "\($0).custom.yaml"), isInTrash: false)
+        })
+        fixture.service.request(.reload)
+        fixture.service.request(.reloadFrontend)
+        fixture.service.request(.sync)
+        await fixture.wait { fixture.told.filter { $0 == .start }.count == 2 && !fixture.engine.isInMaintenance }
+        #expect(fixture.told == [.start, ignored] + (frontendIsBroken ? [ignored] : []) + [.start, ignored])
+    }
+
+    /// The restart in between finds nothing to deploy and says nothing.
+    @Test func aSyncAfterARestartForTheIdentityStillNamesTheBrokenFile() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let identity = fixture.service.identity
+        defer { identity.store(in: .standard) }
+        try fixture.write(Self.broken, to: "default.custom.yaml")
+        try fixture.write("patch:\n  compatibility/report_as_squirrel: \(identity == .scribe)\n", to: "scribe.custom.yaml")
+        fixture.service.request(.reload)
+        fixture.service.request(.sync)
+        await fixture.wait { fixture.told.filter { $0 == .start }.count == 2 && !fixture.engine.isInMaintenance }
+        #expect(fixture.service.identity != identity)
+        let ignored = DeployMessage.ignoredFiles([.init(file: BrokenConfigFile(name: "default.custom.yaml"), isInTrash: false)])
+        #expect(fixture.told == [.start, ignored, .start, ignored])
+    }
+
+    /// Scribe's own two files are deployed at every start, also when librime
+    /// finds nothing to do, as after a file was changed in place with its old
+    /// time kept.
+    @Test func aStartWithNothingForLibrimeStillNamesABrokenFile() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        // librime left this one alone, and its last build still works.
+        try fixture.write(Self.broken, to: "default.custom.yaml")
+        try fixture.write(Self.broken, to: "scribe.custom.yaml")
+        try fixture.makeEverythingOld()
+        fixture.engine.stop()
+        fixture.service.startEngine(deploying: true)
+        #expect(!fixture.engine.isInMaintenance)
         await fixture.settle()
-        #expect(fixture.told == [
-            .start, .ignoredFiles([.init(file: BrokenConfigFile(name: "default.yaml"), isInTrash: true)]), .start, .success,
-        ])
+        #expect(fixture.told == [.ignoredFiles([.init(file: BrokenConfigFile(name: "scribe.custom.yaml"), isInTrash: false)])])
+
+        try fixture.write("patch:\n  chord_duration: 0.2\n", to: "scribe.custom.yaml")
+        try fixture.makeEverythingOld()
+        fixture.told = []
+        fixture.engine.stop()
+        fixture.service.startEngine(deploying: true)
+        await fixture.settle()
+        #expect(fixture.told.isEmpty)
+    }
+
+    @Test func aStartWithNothingForLibrimeStillAppliesTheIdentity() async throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        await fixture.connect()
+        let identity = fixture.service.identity
+        defer { identity.store(in: .standard) }
+        try fixture.write("patch:\n  compatibility/report_as_squirrel: \(identity == .scribe)\n", to: "scribe.custom.yaml")
+        try fixture.makeEverythingOld()
+        fixture.engine.stop()
+        fixture.service.startEngine(deploying: true)
+        await fixture.settle()
+        #expect(fixture.service.identity != identity)
+        #expect(fixture.service.identity == DistributionIdentity(try #require(ScribeCompatibility.load(from: fixture.engine))))
+        #expect(fixture.engine.isRunning)
+        #expect(fixture.told.isEmpty)
     }
 
     /// librime keeps its open configs in a map without a lock, so nothing here
