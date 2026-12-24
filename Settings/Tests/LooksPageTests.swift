@@ -18,7 +18,9 @@ import Testing
         model = fixture.model(schema: schema, name: schema)
         window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 832, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: LooksView(model: model))
+        // An animation stands still while the display sleeps, as it may on the
+        // Mac that runs CI.
+        host = NSHostingView(rootView: LooksView(model: model).environment(\._accessibilityReduceMotion, true))
         window.contentView = host
     }
 
