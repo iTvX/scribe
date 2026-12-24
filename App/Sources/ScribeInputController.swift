@@ -33,7 +33,8 @@ final class ScribeInputController: IMKInputController {
         let held = KeyInput.flags(flags)
         let state = state
         let layout = MainActor.assumeIsolated {
-            state.adapter.activate(capsLockOn: capsLockOn, heldModifiers: held, client: client)
+            ClickMonitor.shared.start()
+            return state.adapter.activate(capsLockOn: capsLockOn, heldModifiers: held, client: client)
         }
         if let layout {
             client?.overrideKeyboard(named: layout)

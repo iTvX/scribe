@@ -55,9 +55,9 @@ final class CallLog: TextClient, CandidatePresenting {
         adapter = InputAdapter(session: session, candidates: log)
     }
 
-    func key(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+    func key(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = [], at time: TimeInterval = 0) -> NSEvent {
         NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time, windowNumber: 0, context: nil,
             characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
         )!
     }
@@ -66,9 +66,9 @@ final class CallLog: TextClient, CandidatePresenting {
         KeyInput(event)
     }
 
-    func flags(_ flags: NSEvent.ModifierFlags, code: UInt16) -> NSEvent {
+    func flags(_ flags: NSEvent.ModifierFlags, code: UInt16, at time: TimeInterval = 0) -> NSEvent {
         NSEvent.keyEvent(
-            with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+            with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: time, windowNumber: 0, context: nil,
             characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
         )!
     }
@@ -124,9 +124,13 @@ final class CallLog: TextClient, CandidatePresenting {
     }
 
     @Test func eventsAreCopiedFaithfully() {
-        let event = key("A", code: 0, flags: [.shift, .command])
-        #expect(KeyInput(event) == KeyInput(kind: .keyDown, keyCode: 0, characters: "A", charactersIgnoringModifiers: "A", flags: [.shift, .command]))
-        #expect(KeyInput(flags(.option, code: 58)).kind == .flagsChanged)
+        let event = key("A", code: 0, flags: [.shift, .command], at: 12.5)
+        #expect(KeyInput(event) == KeyInput(
+            kind: .keyDown, keyCode: 0, characters: "A", charactersIgnoringModifiers: "A", flags: [.shift, .command], timestamp: 12.5
+        ))
+        #expect(KeyInput(flags(.option, code: 58, at: 12.5)) == KeyInput(
+            kind: .flagsChanged, keyCode: 58, characters: nil, charactersIgnoringModifiers: nil, flags: .option, timestamp: 12.5
+        ))
     }
 
     @Test func commandShortcutsNeverReachRime() {
@@ -148,10 +152,58 @@ final class CallLog: TextClient, CandidatePresenting {
         #expect(log.calls.isEmpty)
     }
 
-    @Test func unchangedModifiersAreConsumed() {
-        _ = adapter.handle(input(flags(.shift, code: 56)), client: log)
-        #expect(adapter.handle(input(flags(.shift, code: 56)), client: log))
-        #expect(engine.processedKeys.count == 1)
+    /// iPhone Mirroring gets each Command event twice, and types a "v"
+    /// instead of pasting unless both reach it.
+    @Test func unchangedModifiersReachOnlyTheClient() {
+        for held in [NSEvent.ModifierFlags.command, .command, [], []] {
+            #expect(!adapter.handle(input(flags(held, code: 55)), client: log))
+        }
+        // Fn, which Rime does not know.
+        #expect(!adapter.handle(input(flags(.function, code: 63)), client: log))
+        // The second Shift key.
+        #expect(!adapter.handle(input(flags(.shift, code: 56)), client: log))
+        #expect(!adapter.handle(input(flags(.shift, code: 60)), client: log))
+        #expect(engine.processedKeys == [
+            KeyEvent(Keysym.superL, modifiers: .super),
+            KeyEvent(Keysym.superL, modifiers: .release),
+            KeyEvent(Keysym.shiftL, modifiers: .shift),
+        ])
+        #expect(log.calls.isEmpty)
+    }
+
+    /// Rime sees the key and cancels the tap itself, so the release stays as
+    /// it is: a chord schema may use it.
+    @Test func aReleaseAfterAKeyRimeSawIsLeftAlone() {
+        adapter.hasClick = { _, _ in true }
+        _ = adapter.handle(input(flags(.shift, code: 56, at: 100)), client: log)
+        _ = adapter.handle(input(key("N", code: 45, flags: .shift, at: 100.1)), client: log)
+        _ = adapter.handle(input(flags([], code: 56, at: 100.2)), client: log)
+        #expect(engine.processedKeys.last == KeyEvent(Keysym.shiftL, modifiers: .release))
+    }
+
+    @Test func aReleaseAfterAClickIsPartOfACombination() {
+        var asked: [[TimeInterval]] = []
+        adapter.hasClick = { asked.append([$0, $1]); return true }
+        #expect(!adapter.handle(input(flags(.shift, code: 56, at: 100)), client: log))
+        #expect(!adapter.handle(input(flags([], code: 56, at: 100.2)), client: log))
+        #expect(asked == [[100, 100.2]])
+        #expect(engine.processedKeys == [
+            KeyEvent(Keysym.shiftL, modifiers: .shift),
+            KeyEvent(Keysym.shiftL, modifiers: [.release, .shift, .control]),
+        ])
+    }
+
+    @Test func onlyClicksBetweenTwoTimesCount() {
+        let clicks = ClickMonitor()
+        #expect(!clicks.hasClick(after: 0, before: .infinity))
+        for time in 1...20 {
+            clicks.record(TimeInterval(time))
+        }
+        #expect(clicks.hasClick(after: 14.5, before: 15.5))
+        #expect(!clicks.hasClick(after: 15, before: 16))
+        #expect(!clicks.hasClick(after: 20.5, before: 21))
+        // Only the last few are kept.
+        #expect(!clicks.hasClick(after: 0, before: 12))
     }
 
     /// Activation brings no modifier event, so the Caps Lock state comes
@@ -161,6 +213,39 @@ final class CallLog: TextClient, CandidatePresenting {
         adapter.activate(capsLockOn: true)
         #expect(!adapter.handle(input(flags([], code: 57)), client: log))
         #expect(engine.processedKeys == [KeyEvent(Keysym.capsLock, modifiers: .capsLock)])
+    }
+
+    /// What the session is told on returning to a window: nothing is held,
+    /// and Caps Lock was switched. In a new session there is nothing to undo.
+    @Test func returningTellsRimeWhatChangedElsewhere() {
+        adapter.activate(capsLockOn: true, heldModifiers: .command)
+        #expect(engine.processedKeys.isEmpty)
+        adapter.activate(capsLockOn: true)
+        #expect(engine.processedKeys == [KeyEvent(0xffffff, modifiers: .release)])
+        adapter.activate(capsLockOn: false, heldModifiers: [.command, .shift], client: log)
+        #expect(engine.processedKeys.dropFirst() == [
+            KeyEvent(0xffffff, modifiers: .release),
+            KeyEvent(Keysym.capsLock, modifiers: .capsLock),
+        ])
+        #expect(log.calls.isEmpty)
+    }
+
+    /// The Caps Lock key can be the one that switches to Scribe. Should the
+    /// hardware report it as on right then, the first key says better.
+    @Test func theFirstKeyCorrectsCapsLock() {
+        let told = KeyEvent(Keysym.capsLock)
+        let corrected = KeyEvent(Keysym.capsLock, modifiers: .capsLock)
+        adapter.activate(capsLockOn: false)
+        adapter.activate(capsLockOn: true)
+        #expect(engine.processedKeys.suffix(1) == [told])
+        _ = adapter.handle(input(key("n", code: 45)), client: log)
+        #expect(engine.processedKeys.suffix(2) == [corrected, KeyEvent(0x6e)])
+        // Only the first one: a tool that types without the flag changes nothing later.
+        adapter.activate(capsLockOn: true)
+        _ = adapter.handle(input(key("N", code: 45, flags: .capsLock)), client: log)
+        let count = engine.processedKeys.count
+        _ = adapter.handle(input(key("n", code: 45)), client: log)
+        #expect(engine.processedKeys.count == count + 1)
     }
 
     /// Keys let go in another window never reach this adapter. What it saw

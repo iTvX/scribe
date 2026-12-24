@@ -124,6 +124,10 @@ struct PanelTheme {
 
     /// Width of the strip left of the panel that holds the paging arrows.
     var pagingOffset: CGFloat {
+        Self.pagingOffset(showPaging: showPaging, labelPointSize: labelPointSize)
+    }
+
+    static func pagingOffset(showPaging: Bool, labelPointSize: CGFloat) -> CGFloat {
         showPaging ? labelPointSize * 1.5 : 0
     }
 
@@ -246,7 +250,7 @@ struct PanelTheme {
     /// The first face that exists, with the others as its cascade list;
     /// nil when none exists.
     static func font(_ themeFont: ThemeFont) -> NSFont? {
-        let fonts = installedFonts(themeFont.faces)
+        let fonts = fonts(themeFont.faces)
         guard let first = fonts.first else { return nil }
         let size = themeFont.pointSize.map { CGFloat($0) }
         if fonts.count == 1 {
@@ -257,23 +261,26 @@ struct PanelTheme {
     }
 
     /// Squirrel's lookup: "Family-Face" by family and face, otherwise the
-    /// whole entry by name, skipping families already found.
-    private static func installedFonts(_ faces: [FontFace]) -> [NSFont] {
+    /// whole entry by name, skipping families already found. Names that no
+    /// installed font has are not looked up; see `InstalledFontNames`.
+    static func fonts(
+        _ faces: [FontFace],
+        installed: InstalledFontNames = .shared,
+        find: (NSFontDescriptor) -> NSFont? = { NSFont(descriptor: $0, size: NSFont.systemFontSize) }
+    ) -> [NSFont] {
         var seen = Set<String>()
         var fonts: [NSFont] = []
         for face in faces {
             if let family = face.family, let style = face.style {
                 if seen.contains(family) { continue }
-                let descriptor = NSFontDescriptor(fontAttributes: [.family: family, .face: style])
-                if let font = NSFont(descriptor: descriptor, size: NSFont.systemFontSize) {
+                if installed.contains(family, partOf: face.name), let font = find(NSFontDescriptor(fontAttributes: [.family: family, .face: style])) {
                     fonts.append(font)
                     seen.insert(family)
                     continue
                 }
             }
             if seen.contains(face.name) { continue }
-            let descriptor = NSFontDescriptor(fontAttributes: [.name: face.name])
-            if let font = NSFont(descriptor: descriptor, size: NSFont.systemFontSize) {
+            if installed.contains(face.name), let font = find(NSFontDescriptor(fontAttributes: [.name: face.name])) {
                 fonts.append(font)
                 seen.insert(face.name)
             }

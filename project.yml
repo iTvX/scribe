@@ -10,7 +10,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: 0.2.8
+    MARKETING_VERSION: 0.3.0
     CURRENT_PROJECT_VERSION: 1
     # CI and packaging override this: Xcode registers macOS build products
     # with LaunchServices even when Spotlight indexing is disabled.
@@ -152,7 +152,11 @@ targets:
       - path: App/Sources/ScribeInputController.swift
       - path: App/Sources/IMKTextClient.swift
       - path: App/Sources/Command.swift
+      - path: App/Sources/BuildFolder.swift
+      - path: App/Sources/DeployCheck.swift
       - path: App/Sources/DeployMessage.swift
+      - path: App/Sources/DiskSpace.swift
+      - path: App/Sources/DistributedObserver.swift
       - path: App/Sources/DistributionIdentity.swift
       - path: App/Sources/FrontendConfig.swift
       - path: App/Sources/InputSourceInstaller.swift
@@ -188,11 +192,15 @@ targets:
       - path: App/Sources/RimeService.swift
       - path: App/Sources/CarbonInputSources.swift
       - path: App/Sources/InputSourceInstaller.swift
+      - path: App/Sources/DistributedObserver.swift
       - path: App/Sources/DistributionIdentity.swift
       - path: App/Sources/FrontendConfig.swift
       - path: App/Sources/LaunchGuard.swift
       - path: App/Sources/MaintenanceQueue.swift
+      - path: App/Sources/BuildFolder.swift
+      - path: App/Sources/DeployCheck.swift
       - path: App/Sources/DeployMessage.swift
+      - path: App/Sources/DiskSpace.swift
       - path: App/Sources/RunLoopChordTimer.swift
       - path: App/Sources/Log.swift
     dependencies:

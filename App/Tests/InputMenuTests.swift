@@ -46,7 +46,7 @@ import Testing
         #expect(keysByLanguage["en"]?.contains(command.title) == true, "\(command.title)")
     }
     #expect(keysByLanguage["en"]?.contains(LaunchGuard.warningKey) == true)
-    for message in DeployMessage.allCases {
+    for message in DeployMessageTests.everyMessage {
         #expect(keysByLanguage["en"]?.contains(message.key) == true, "\(message.key)")
     }
     #expect(keysByLanguage["en"]?.contains("update_available") == true)

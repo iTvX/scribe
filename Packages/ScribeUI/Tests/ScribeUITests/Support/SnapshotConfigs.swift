@@ -2,12 +2,13 @@ import Foundation
 import RimeKit
 import ScribeConfig
 
-/// Real squirrel.yaml configs for snapshot cases, flattened to librime paths
-/// in Tests/Fixtures/snapshots/configs/<name>.json. Tools/squirrel-oracle
-/// feeds the same files to Squirrel, so both sides start from the same
-/// config; SnapshotConfigTests keeps them in step with the YAML.
+/// Real configs for snapshot cases, flattened to librime paths in
+/// Tests/Fixtures/snapshots/configs/<name>.json. Tools/squirrel-oracle feeds
+/// the same files to Squirrel, so both sides start from the same config
+/// ("scribe" is only for Scribe's own themes); SnapshotConfigTests keeps them
+/// in step with the YAML.
 enum SnapshotConfigs {
-    static let names = ["squirrel", "max-sample"]
+    static let names = ["squirrel", "max-sample", "scribe"]
 
     static func url(_ name: String) -> URL {
         Snapshot.repositoryRoot.appending(path: "Tests/Fixtures/snapshots/configs/\(name).json")
@@ -26,15 +27,15 @@ enum SnapshotConfigs {
         try (encoder.encode(config) + Data("\n".utf8)).write(to: url)
     }
 
-    /// The config as librime reads it: SharedSupport's squirrel.yaml, or
-    /// for "max-sample" rime-ice's squirrel.yaml with the sample's
+    /// The config as librime reads it: SharedSupport's squirrel.yaml or
+    /// scribe.yaml, or for "max-sample" rime-ice's squirrel.yaml with the sample's
     /// squirrel.custom.yaml deployed over it, as on Max's Mac.
     @MainActor
     static func generate(_ name: String) throws -> ConfigNode {
         let root = Snapshot.repositoryRoot
         let engine = LibrimeEngine.shared
         if name != "max-sample" {
-            let text = try String(contentsOf: root.appending(path: "SharedSupport/squirrel.yaml"), encoding: .utf8)
+            let text = try String(contentsOf: root.appending(path: "SharedSupport/\(name).yaml"), encoding: .utf8)
             return try unwrap(engine.withConfig(.yaml(text)) { ConfigNode(snapshotOf: $0) })
         }
         let fileManager = FileManager.default

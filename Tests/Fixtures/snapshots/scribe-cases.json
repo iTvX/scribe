@@ -1,0 +1,198 @@
+{
+  "comment": "Candidate window snapshot cases with nothing of Squirrel's to compare with: bugs the pinned Squirrel still has, and the themes of SharedSupport/scribe.yaml (\"theme\"). Written as cases.json, whose \"style\", \"schemes\" and \"contents\" they share; Tools/squirrel-oracle does not read them.",
+  "contents": {
+    "emoji": {
+      "candidates": [
+        { "text": "😄" },
+        { "text": "🇨🇳" },
+        { "text": "👨‍👩‍👧" },
+        { "text": "1️⃣" },
+        { "text": "𠮷" },
+        { "text": "开心" }
+      ],
+      "highlighted": 0
+    },
+    "theme": {
+      "candidates": [
+        { "text": "中文输入法" },
+        { "text": "中文", "comment": "zhōng" },
+        { "text": "忠" },
+        { "text": "重", "comment": "chóng" },
+        { "text": "种", "comment": "zhǒng" }
+      ],
+      "highlighted": 1,
+      "page": 1,
+      "lastPage": false,
+      "accent": [3],
+      "warning": [4]
+    },
+    "theme-preedit": {
+      "candidates": [
+        { "text": "中文输入法" },
+        { "text": "中文输入" },
+        { "text": "中文", "comment": "zhōng" }
+      ],
+      "highlighted": 0,
+      "preedit": { "text": "中文 shu ru fa", "selection": [3, 12], "caret": 12 }
+    }
+  },
+  "suites": {
+    "emoji": [
+      {
+        "name": "without-label-stacked",
+        "style": {
+          "candidate_format": "[candidate] [comment]"
+        },
+        "content": "emoji"
+      },
+      {
+        "name": "without-label-linear",
+        "style": {
+          "candidate_format": "[candidate] [comment]",
+          "candidate_list_layout": "linear"
+        },
+        "content": "emoji"
+      }
+    ],
+    "themes": [
+      {
+        "name": "vermilion-light-linear",
+        "config": "squirrel",
+        "theme": "scribe_vermilion",
+        "style": {
+          "candidate_list_layout": "linear",
+          "inline_preedit": "true",
+          "show_paging": "true"
+        },
+        "content": "theme"
+      },
+      {
+        "name": "vermilion-light-stacked",
+        "config": "squirrel",
+        "theme": "scribe_vermilion",
+        "style": {
+          "candidate_list_layout": "stacked",
+          "inline_preedit": "false",
+          "show_paging": "false"
+        },
+        "content": "theme-preedit"
+      },
+      {
+        "name": "vermilion-dark-linear",
+        "config": "squirrel",
+        "theme": "scribe_vermilion",
+        "style": {
+          "candidate_list_layout": "linear",
+          "inline_preedit": "true",
+          "show_paging": "true"
+        },
+        "content": "theme",
+        "dark": true
+      },
+      {
+        "name": "vermilion-dark-stacked",
+        "config": "squirrel",
+        "theme": "scribe_vermilion",
+        "style": {
+          "candidate_list_layout": "stacked",
+          "inline_preedit": "false",
+          "show_paging": "false"
+        },
+        "content": "theme-preedit",
+        "dark": true
+      },
+      {
+        "name": "pale-light-linear",
+        "config": "squirrel",
+        "theme": "scribe_pale",
+        "style": {
+          "candidate_list_layout": "linear",
+          "inline_preedit": "true",
+          "show_paging": "true"
+        },
+        "content": "theme"
+      },
+      {
+        "name": "pale-light-stacked",
+        "config": "squirrel",
+        "theme": "scribe_pale",
+        "style": {
+          "candidate_list_layout": "stacked",
+          "inline_preedit": "false",
+          "show_paging": "false"
+        },
+        "content": "theme-preedit"
+      },
+      {
+        "name": "pale-dark-linear",
+        "config": "squirrel",
+        "theme": "scribe_pale",
+        "style": {
+          "candidate_list_layout": "linear",
+          "inline_preedit": "true",
+          "show_paging": "true"
+        },
+        "content": "theme",
+        "dark": true
+      },
+      {
+        "name": "pale-dark-stacked",
+        "config": "squirrel",
+        "theme": "scribe_pale",
+        "style": {
+          "candidate_list_layout": "stacked",
+          "inline_preedit": "false",
+          "show_paging": "false"
+        },
+        "content": "theme-preedit",
+        "dark": true
+      },
+      {
+        "name": "blue-light-linear",
+        "config": "squirrel",
+        "theme": "scribe_blue",
+        "style": {
+          "candidate_list_layout": "linear",
+          "inline_preedit": "true",
+          "show_paging": "true"
+        },
+        "content": "theme"
+      },
+      {
+        "name": "blue-light-stacked",
+        "config": "squirrel",
+        "theme": "scribe_blue",
+        "style": {
+          "candidate_list_layout": "stacked",
+          "inline_preedit": "false",
+          "show_paging": "false"
+        },
+        "content": "theme-preedit"
+      },
+      {
+        "name": "blue-dark-linear",
+        "config": "squirrel",
+        "theme": "scribe_blue",
+        "style": {
+          "candidate_list_layout": "linear",
+          "inline_preedit": "true",
+          "show_paging": "true"
+        },
+        "content": "theme",
+        "dark": true
+      },
+      {
+        "name": "blue-dark-stacked",
+        "config": "squirrel",
+        "theme": "scribe_blue",
+        "style": {
+          "candidate_list_layout": "stacked",
+          "inline_preedit": "false",
+          "show_paging": "false"
+        },
+        "content": "theme-preedit",
+        "dark": true
+      }
+    ]
+  }
+}

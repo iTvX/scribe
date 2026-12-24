@@ -14,6 +14,10 @@ enum PanelRenderer {
     /// The reference screen: a 1440×900 display.
     nonisolated static let referenceScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
 
+    /// One view for every picture: a text view with TextKit 2 is never freed,
+    /// so one per picture took more memory with every edit in the settings.
+    private static let view = PanelView()
+
     /// The panel for `content`, or nil when it has nothing to show. `scale`
     /// is pixels per point.
     static func render(
@@ -23,19 +27,9 @@ enum PanelRenderer {
         screen: CGRect = referenceScreen,
         scale: CGFloat = 2
     ) -> CGImage? {
-        guard let text = PanelText(content, theme: theme) else { return nil }
-        let view = PanelView()
+        guard let layout = layOut(content, theme: theme, screen: screen, scale: scale) else { return nil }
+        let (sizing, viewSize, pixelScale, width, height) = layout
         view.appearance = appearance
-        let sizing = view.update(text, theme: theme, screen: screen)
-        let viewSize = PanelView.viewSize(for: sizing.size, vertical: theme.vertical)
-        view.frame = CGRect(origin: .zero, size: viewSize)
-
-        // An oversized panel is drawn at its natural size and scaled down
-        // to fit the screen, like Squirrel's window bounds.
-        let fit = sizing.isOversized ? PanelPlacement.oversizedScale(sizing.size, screen: screen) : 1
-        let pixelScale = scale * fit
-        let width = Int((viewSize.width * pixelScale).rounded(.up))
-        let height = Int((viewSize.height * pixelScale).rounded(.up))
         guard width > 0, height > 0, let context = bitmap(width: width, height: height) else { return nil }
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: pixelScale, y: -pixelScale)
@@ -51,6 +45,28 @@ enum PanelRenderer {
         NSGraphicsContext.current = previous
 
         return theme.vertical ? rotatedClockwise(context) : context.makeImage()
+    }
+
+    /// How big `render`'s picture is in pixels, without drawing it.
+    static func pixelSize(of content: PanelContent, theme: PanelTheme, scale: CGFloat) -> CGSize? {
+        guard let layout = layOut(content, theme: theme, screen: referenceScreen, scale: scale) else { return nil }
+        let (width, height) = theme.vertical ? (layout.height, layout.width) : (layout.width, layout.height)
+        return CGSize(width: width, height: height)
+    }
+
+    private typealias Layout = (sizing: PanelSizing, viewSize: CGSize, pixelScale: CGFloat, width: Int, height: Int)
+
+    private static func layOut(_ content: PanelContent, theme: PanelTheme, screen: CGRect, scale: CGFloat) -> Layout? {
+        guard let text = PanelText(content, theme: theme) else { return nil }
+        let sizing = view.update(text, theme: theme, screen: screen)
+        let viewSize = PanelView.viewSize(for: sizing.size, vertical: theme.vertical)
+        view.frame = CGRect(origin: .zero, size: viewSize)
+
+        // An oversized panel is drawn at its natural size and scaled down
+        // to fit the screen, like Squirrel's window bounds.
+        let fit = sizing.isOversized ? PanelPlacement.oversizedScale(sizing.size, screen: screen) : 1
+        let pixelScale = scale * fit
+        return (sizing, viewSize, pixelScale, Int((viewSize.width * pixelScale).rounded(.up)), Int((viewSize.height * pixelScale).rounded(.up)))
     }
 
     /// The part of the view the window shows, in view coordinates. AppKit

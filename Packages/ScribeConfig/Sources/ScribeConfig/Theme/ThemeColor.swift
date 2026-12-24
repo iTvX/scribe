@@ -27,38 +27,27 @@ public struct RGBAColor: Hashable, Sendable {
     /// Squirrel's colour literal: "0xAABBGGRR", or "0xBBGGRR" with an opaque
     /// alpha. The whole string must match, with a lowercase "0x".
     public init?(squirrel value: String, colorSpace: ColorSpace) {
-        let digits: Substring
-        if let match = value.wholeMatch(of: /0x([A-Fa-f0-9]{8})/) {
-            digits = match.output.1
-        } else if let match = value.wholeMatch(of: /0x([A-Fa-f0-9]{6})/) {
-            digits = "FF" + match.output.1
-        } else {
-            return nil
-        }
-        guard let packed = UInt32(digits, radix: 16) else { return nil }
-        self.init(
-            red: UInt8(truncatingIfNeeded: packed),
-            green: UInt8(truncatingIfNeeded: packed >> 8),
-            blue: UInt8(truncatingIfNeeded: packed >> 16),
-            alpha: UInt8(truncatingIfNeeded: packed >> 24),
-            colorSpace: colorSpace
-        )
+        guard let bytes = Self.hexBytes(value, after: "0x") else { return nil }
+        let opaque = bytes.count == 3 ? [255] + bytes : bytes
+        self.init(red: opaque[3], green: opaque[2], blue: opaque[1], alpha: opaque[0], colorSpace: colorSpace)
     }
 
     /// Scribe's colour literal: "#RRGGBB" or "#RRGGBBAA" in either case. The
     /// whole string must match.
     public init?(scribe value: String, colorSpace: ColorSpace) {
-        guard let match = value.wholeMatch(of: /#([A-Fa-f0-9]{6})([A-Fa-f0-9]{2})?/),
-              let rgb = UInt32(match.output.1, radix: 16)
-        else { return nil }
-        let alpha = match.output.2.flatMap { UInt8($0, radix: 16) } ?? 255
-        self.init(
-            red: UInt8(truncatingIfNeeded: rgb >> 16),
-            green: UInt8(truncatingIfNeeded: rgb >> 8),
-            blue: UInt8(truncatingIfNeeded: rgb),
-            alpha: alpha,
-            colorSpace: colorSpace
-        )
+        guard let bytes = Self.hexBytes(value, after: "#") else { return nil }
+        self.init(red: bytes[0], green: bytes[1], blue: bytes[2], alpha: bytes.count == 4 ? bytes[3] : 255, colorSpace: colorSpace)
+    }
+
+    /// The three or four bytes written as hexadecimal digits after `prefix`,
+    /// with nothing else in the string. Not a regex, which is compiled again
+    /// on every call: every theme's colours are read each time the themes are,
+    /// and the settings app does that many times for each change.
+    private static func hexBytes(_ value: String, after prefix: String) -> [UInt8]? {
+        guard value.utf8.starts(with: prefix.utf8) else { return nil }
+        let digits = value.utf8.dropFirst(prefix.utf8.count).compactMap { Character(Unicode.Scalar($0)).hexDigitValue }
+        guard digits.count == 6 || digits.count == 8, digits.count == value.utf8.count - prefix.utf8.count else { return nil }
+        return stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0] << 4 | digits[$0 + 1]) }
     }
 
     public var redComponent: Double { Double(red) / 255 }
@@ -100,4 +89,13 @@ public indirect enum ThemeColor: Equatable, Sendable {
     case system(SystemColor)
     /// Squirrel's label colour: (2 × foreground + background) / 3 per component, alpha included, in deviceRGB.
     case blend(foreground: ThemeColor, background: ThemeColor)
+
+    /// The system's label colours are partly transparent.
+    var isOpaque: Bool {
+        switch self {
+        case .rgba(let color): color.alpha == 255
+        case .system(let color): color != .label && color != .secondaryLabel
+        case .blend(let foreground, let background): foreground.isOpaque && background.isOpaque
+        }
+    }
 }

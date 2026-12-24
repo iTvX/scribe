@@ -3,7 +3,7 @@ import ScribeConfig
 @testable import ScribeUI
 import Testing
 
-/// One case of `cases.json`, resolved for rendering.
+/// One case of `cases.json` or `scribe-cases.json`, resolved for rendering.
 struct SnapshotCase: Sendable, CustomTestStringConvertible {
     var suite: String
     var name: String
@@ -48,6 +48,20 @@ struct SnapshotCase: Sendable, CustomTestStringConvertible {
     /// A deployed configuration in Max's style.
     @Test(arguments: SnapshotCases.shared.cases(in: "max-sample"))
     func maxSample(_ snapshot: SnapshotCase) {
+        Snapshot.check(snapshot.render(), suite: snapshot.suite, name: snapshot.name)
+    }
+
+    /// Emoji and rare characters at the start of a row, which the pinned
+    /// Squirrel draws as boxes.
+    @Test(.enabled(if: Snapshot.hasScribeOnlyBaselines), arguments: SnapshotCases.scribeOnly.cases(in: "emoji"))
+    func emoji(_ snapshot: SnapshotCase) {
+        Snapshot.check(snapshot.render(), suite: snapshot.suite, name: snapshot.name)
+    }
+
+    /// The themes of SharedSupport/scribe.yaml. The renderer leaves out the
+    /// glass behind them, so the images are translucent.
+    @Test(.enabled(if: Snapshot.hasScribeOnlyBaselines), arguments: SnapshotCases.scribeOnly.cases(in: "themes"))
+    func theme(_ snapshot: SnapshotCase) {
         Snapshot.check(snapshot.render(), suite: snapshot.suite, name: snapshot.name)
     }
 }

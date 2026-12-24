@@ -101,6 +101,33 @@ private final class Recorder: CandidatePanelDelegate {
         #expect(try await hidesByItself(panel))
     }
 
+    /// A mode or a schema is read at a glance, a sentence is not.
+    @Test func longMessagesStayLonger() {
+        let (panel, _) = panel()
+        func milliseconds(_ message: String) -> Double {
+            (panel.duration(ofStatus: message) / .milliseconds(1)).rounded()
+        }
+        #expect(milliseconds("中文") == 1200)
+        #expect(milliseconds("倉頡五代·快打模式") == 1200)
+        #expect(milliseconds(String(repeating: "字", count: 10)) == 1200)
+        #expect(milliseconds("磁盘空间不足，中文输入暂停") == 1500)
+        #expect(milliseconds("default.custom.yaml 有语法错误，整个文件没有生效。") == 3700)
+        #expect(milliseconds(String(repeating: "字", count: 58)) == 6000)
+        #expect(milliseconds(String(repeating: "字", count: 500)) == 6000)
+    }
+
+    @Test func aLongMessageIsStillUpWhenAShortOneIsGone() async throws {
+        let (panel, _) = panel()
+        panel.statusDuration = .milliseconds(30)
+        panel.showStatus("default.custom.yaml 有语法错误，整个文件没有生效。", near: caret)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(panel.isVisible)
+        // Typing does not wait for it.
+        panel.show(Fixtures.pinyinPage, near: caret)
+        #expect(panel.view.text?.candidateRanges.count == 5)
+        panel.hide()
+    }
+
     @Test func candidatesReplaceTheStatusMessage() async throws {
         let (panel, _) = panel()
         panel.statusDuration = .milliseconds(50)

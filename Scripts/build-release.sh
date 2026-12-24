@@ -222,7 +222,10 @@ codesign --verify --strict --deep "${APP}"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${APP}/Contents/Info.plist")"
 PACKAGE="${OUTPUT}/Scribe-${VERSION}-${BUILD_NUMBER}.pkg"
 
+# The newer compression makes the download about a fifth smaller; it needs a
+# minimum system version, the same one the app and Distribution.xml have.
 pkgbuild --quiet \
+  --compression latest --min-os-version 14.0 \
   --root "${STAGING}" \
   --component-plist "${ROOT}/Scripts/pkg/Scribe-component.plist" \
   --identifier "${BUNDLE_ID}" \

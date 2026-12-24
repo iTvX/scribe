@@ -13,7 +13,7 @@
 - **竖排**：面板在自己的坐标系里横着画（x 沿着行），由窗口整体顺时针转 90 度。窗口和鼠须管一样把内容视图的 bounds 转 -90 度；实测 AppKit 在图层模式下把这个旋转做成内容视图图层的变换，面板视图自己的图层不转，所以屏幕上也是先横着画、再整体转。
 - **尺寸和位置**（竖排时按光标在所在屏幕上的高度选上下，鼠须管用的是相对 y = 0 的高度，在主屏上下方的副屏会选反，中书不照搬这一点）：`PanelPlacement` 是纯函数，照搬鼠须管的 `show()`：自然尺寸、超大面板缩小到屏幕中央、放在光标下方（竖排放在左侧）、碰到屏幕边缘时翻转或推回、`memorize_size`。
 - **毛玻璃背景**：`PanelBackground` 在 macOS 26 及以上用 `NSGlassEffectView`（clear），之前的系统用 `NSVisualEffectView`（hudWindow），由窗口按面板形状遮罩。
-- **窗口**：`CandidatePanel` 和鼠须管的 `SquirrelPanel` 一样：不激活的 `NSPanel`，层级 `CGShieldingWindowLevel`，带窗口阴影，`alpha` 设在窗口上；超大面板窗口缩小、内容按自然尺寸画再缩放；`memorize_size` 的记忆在隐藏时清零。鼠标：按下和松开在同一个候选上才选中，悬停只在窗口里改高亮（不告诉 Rime），移出时恢复；点翻页箭头、滚轮和触控板翻页（阈值照搬）；点预编辑在光标前或后时光标往那边移一格。状态消息 1.2 秒后自动隐藏，新的候选或 `hide()` 会取消它。
+- **窗口**：`CandidatePanel` 和鼠须管的 `SquirrelPanel` 一样：不激活的 `NSPanel`，层级 `CGShieldingWindowLevel`，带窗口阴影，`alpha` 设在窗口上；超大面板窗口缩小、内容按自然尺寸画再缩放；`memorize_size` 的记忆在隐藏时清零。鼠标：按下和松开在同一个候选上才选中，悬停只在窗口里改高亮（不告诉 Rime），移出时恢复；点翻页箭头、滚轮和触控板翻页（阈值照搬）；点预编辑在光标前或后时光标往那边移一格。状态消息 1.2 秒后自动隐藏，超过 10 个字的每多一个字多留 0.1 秒，最多 6 秒，新的候选或 `hide()` 会取消它。
 
 ## 原因
 
@@ -29,6 +29,7 @@
 - native 配色的系统颜色从 `SystemPalette` 取，测试里用固定值，快照不受本机强调色和高亮色影响。测试里的字体一律写明，只用系统自带的字体（Avenir、PingFang SC、Helvetica、Menlo），不用 `NSFont.userFont`。
 - 基准图在 `Tests/Fixtures/snapshots/scribe/<组>/<名字>.png`。对比时任一通道（含 alpha）相差超过 4/255 的像素算不同，不同的像素超过 0.05% 就失败，尺寸不同也失败。`SnapshotHarnessTests` 证明了整体移动 1 点、标签字号小 1 点、高亮圆角加 1 点、颜色偏 9/255 都会失败。
 - 设 `SCRIBE_RECORD_SNAPSHOTS=1` 运行测试会重写基准图，并让测试失败，提醒检查新图后去掉这个变量再跑一遍。没有基准图也算失败。
+- 没有鼠须管参考图可比的用例放在 `scribe-cases.json`：鼠须管自己也画错的（没有序号时行首的表情和罕用字），和 `SharedSupport/scribe.yaml` 自带的三个主题（浅色、深色，横排、竖排）。写法和 `cases.json` 一样，多一个 `theme` 选主题。这些基准图只有 27.2 组有，旧系统上跳过。主题的文字对比度、高亮离窗口边缘的距离由 `ShippedThemeTests` 计算，背景透明时按压在白色、黑色等内容上最差的情况算。
 - 失败时期望图、实际图和差异图写到 `$SCRIBE_SNAPSHOT_ARTIFACTS`（默认 `build/snapshot-failures`），CI 失败时把这个目录作为 artifact 上传。新加的快照还没有基准图时，CI 渲染的图也在里面。
 - 以 CI（GitHub 托管的 xcode-27 runner）为准：本机和 CI 的结果超出容差时，从 CI 上传的实际图里取基准图。
 

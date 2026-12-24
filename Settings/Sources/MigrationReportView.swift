@@ -6,24 +6,23 @@ import SwiftUI
 struct MigrationReportView: View {
     let report: MigrationReport
     let userWords: UserWordsOutcome
-    var onDone: () -> Void
 
     var body: some View {
         SettingsScroll {
-            SettingsCard(title: "导入完成", icon: "checkmark.circle") {
+            SettingsCard(title: "导入完成") {
                 Text("已导入 \(report.imported.count) 个文件")
                     .font(.system(size: 21, weight: .semibold))
                 DisclosureGroup("查看来源与目标目录") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("来源：\(report.source.displayPath)")
                         Text("目标：\(report.destination.displayPath)")
-                    }.font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    }.font(.callout).foregroundStyle(SettingsStyle.secondary).textSelection(.enabled)
                 }
                 if let backup = report.backup {
                     SettingsFieldRow(title: "原配置已备份") {
                         HStack {
                             Text(backup.lastPathComponent)
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(SettingsStyle.secondary)
                                 .lineLimit(1).truncationMode(.middle).help(backup.displayPath)
                                 .textSelection(.enabled)
                             Button("在访达中显示") {
@@ -41,14 +40,14 @@ struct MigrationReportView: View {
             SettingsDisclosure(title: "需要留意", subtitle: "\(report.notices.count) 条说明") {
                 if report.notices.isEmpty {
                     Text("没有")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SettingsStyle.secondary)
                 }
                 ForEach(Array(report.notices.enumerated()), id: \.offset) { _, notice in
                     NoticeRow(notice: notice)
                 }
             }
 
-            SettingsCard(title: "用户词", icon: "text.bubble") {
+            SettingsCard(title: "用户词") {
                 LabeledContent("用户词库") {
                     Text(
                         report.userDictionaries.dictionaries.isEmpty
@@ -66,7 +65,7 @@ struct MigrationReportView: View {
                             Label(userWords.syncState.title, systemImage: userWords.syncState.systemImage)
                             Text(staging.folder.displayPath)
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(SettingsStyle.secondary)
                                 .textSelection(.enabled)
                         }
                     } label: {
@@ -75,8 +74,7 @@ struct MigrationReportView: View {
                 }
                 ForEach(userWords.failed.keys.sorted(), id: \.self) { name in
                     LabeledContent {
-                        Text(userWords.failed[name] ?? "")
-                            .foregroundStyle(.red)
+                        SettingsNotice(text: userWords.failed[name] ?? "", color: .red)
                             .textSelection(.enabled)
                     } label: {
                         Text(verbatim: "失败：\(name)")
@@ -87,7 +85,7 @@ struct MigrationReportView: View {
             SettingsDisclosure(title: "未复制的文件", subtitle: "\(report.skipped.count) 项，查看原因") {
                 if report.skipped.isEmpty {
                     Text("没有")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SettingsStyle.secondary)
                 }
                 ForEach(report.skipped, id: \.path) { item in
                     LabeledContent(item.path) {
@@ -110,15 +108,8 @@ struct MigrationReportView: View {
                         .textSelection(.enabled)
                 }
                 Text("installation.yaml 已重新生成，librime 首次部署时补全其余字段。")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SettingsStyle.secondary)
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Text("导入结果已列出，原始文件保持不变。").font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("完成", action: onDone).buttonStyle(.borderedProminent).controlSize(.large)
-            }.padding(20).background(SettingsStyle.card)
         }
     }
 
@@ -148,6 +139,23 @@ struct MigrationReportView: View {
     }
 }
 
+/// Where the other pages have their save bar.
+struct MigrationReportBar: View {
+    var onDone: () -> Void
+
+    var body: some View {
+        HStack {
+            Text("导入结果已列出，原始文件保持不变。").font(.callout).foregroundStyle(SettingsStyle.secondary)
+            Spacer()
+            Button("完成", action: onDone).settingsProminent().controlSize(.large)
+        }
+        .inSettingsColumn()
+        .padding(.vertical, 12)
+        .background(SettingsStyle.card)
+        .overlay(alignment: .top) { SettingsHairline() }
+    }
+}
+
 private struct KindGroup: Identifiable {
     var kind: ImportedFileKind
     var paths: [String]
@@ -165,7 +173,7 @@ private struct NoticeRow: View {
                 Text(verbatim: "\(file) 第 \(line) 行按前端名称判断，这段脚本在中书里可能走另一条分支。")
                 Text(text)
                     .font(.callout.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SettingsStyle.secondary)
                     .textSelection(.enabled)
             case .otherFrontendConfig(let file):
                 Text(verbatim: "\(file) 是其他输入法前端（小狼毫、仓输入法等）的配置，已复制，中书不读取。")

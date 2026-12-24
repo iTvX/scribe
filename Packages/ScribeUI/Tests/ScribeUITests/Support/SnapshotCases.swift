@@ -11,6 +11,8 @@ struct SnapshotCases: Decodable {
         /// A file in configs/ to start from instead of `style` and
         /// `schemes`.
         var config: String?
+        /// A theme of SharedSupport/scribe.yaml, chosen over `config`.
+        var theme: String?
         var scheme: String?
         var style: [String: String]?
         var colors: [String: String]?
@@ -60,14 +62,30 @@ struct SnapshotCases: Decodable {
     var contents: [String: Content]
     var suites: [String: [Case]]
 
-    static let shared: SnapshotCases = {
-        let url = Snapshot.repositoryRoot.appending(path: "Tests/Fixtures/snapshots/cases.json")
+    static let shared: SnapshotCases = decode("cases.json")
+
+    /// The cases in `scribe-cases.json`: what Squirrel has no counterpart
+    /// for, or gets wrong. They use `shared`'s style, schemes and contents.
+    static let scribeOnly: SnapshotCases = {
+        struct Own: Decodable {
+            var contents: [String: Content]
+            var suites: [String: [Case]]
+        }
+        let own: Own = decode("scribe-cases.json")
+        var cases = shared
+        cases.contents.merge(own.contents) { $1 }
+        cases.suites = own.suites
+        return cases
+    }()
+
+    private static func decode<T: Decodable>(_ name: String) -> T {
+        let url = Snapshot.repositoryRoot.appending(path: "Tests/Fixtures/snapshots/\(name)")
         do {
-            return try JSONDecoder().decode(SnapshotCases.self, from: Data(contentsOf: url))
+            return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
         } catch {
             fatalError("Cannot read \(url.path): \(error)")
         }
-    }()
+    }
 
     /// The theme squirrel.yaml would give: the shared style with `style`
     /// on top, and `scheme` with `colors` on top as the colour scheme.
@@ -90,7 +108,17 @@ struct SnapshotCases: Decodable {
         for (key, value) in testCase.style ?? [:] {
             values["style/\(key)"] = value
         }
-        return Appearance(squirrel: SnapshotConfigs.node(from: values)).theme(isDark: testCase.dark ?? false)
+        let squirrel = SnapshotConfigs.node(from: values)
+        let appearance = testCase.theme.map { Appearance(squirrel: squirrel, scribe: Self.scribeConfig(choosing: $0)) }
+        return (appearance ?? Appearance(squirrel: squirrel)).theme(isDark: testCase.dark ?? false)
+    }
+
+    /// SharedSupport/scribe.yaml with `theme` chosen, as scribe.custom.yaml
+    /// would.
+    static func scribeConfig(choosing theme: String) -> ConfigNode {
+        var values = (try? SnapshotConfigs.load("scribe")) ?? [:]
+        values["appearance/theme"] = theme
+        return SnapshotConfigs.node(from: values)
     }
 
     func content(for testCase: Case) -> PanelContent {

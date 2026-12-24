@@ -35,6 +35,91 @@ import Testing
         #expect(engine.createdSessionCount == 1)
     }
 
+    @Test func askingWhetherItStartedDoesNotStartIt() {
+        #expect(!session.isStarted)
+        session.forgetHeldModifiers()
+        #expect(engine.createdSessionCount == 0)
+        #expect(engine.processedKeys.isEmpty)
+        session.start()
+        #expect(session.isStarted)
+        engine.isInMaintenance = true
+        #expect(!session.isStarted)
+        session.forgetHeldModifiers()
+        #expect(engine.processedKeys.isEmpty)
+        engine.isInMaintenance = false
+        session.close()
+        #expect(!session.isStarted)
+    }
+
+    /// Only the schema's own keys for it ask, not every key typed.
+    @Test func aRefusedSchemaKeyReachesNobody() {
+        var asked = 0
+        session.schemaKeys = [KeyEvent(0x21, modifiers: [.control, .shift])]
+        session.allowsSchemaChange = { asked += 1; return false }
+        _ = type("ni")
+        #expect(asked == 0)
+        let keys = engine.processedKeys
+        #expect(session.handle(KeyEvent(0x21, modifiers: [.control, .shift])) == KeyResult(handled: true, actions: []))
+        #expect(asked == 1)
+        #expect(engine.processedKeys == keys)
+        session.allowsSchemaChange = { true }
+        _ = session.handle(KeyEvent(0x21, modifiers: [.control, .shift]))
+        #expect(engine.processedKeys.last == KeyEvent(0x21, modifiers: [.control, .shift]))
+    }
+
+    /// One key that nothing uses, and nothing to redraw or commit.
+    @Test func forgettingHeldModifiersLeavesTheCompositionAlone() {
+        _ = type("ni")
+        session.forgetHeldModifiers()
+        #expect(engine.processedKeys.last == KeyEvent(0xffffff, modifiers: .release))
+        // Only the new letter is news to the client.
+        #expect(session.handle(KeyEvent(0x68)).actions.first == .setMarkedText(MarkedText(text: "ni h", caret: 4)))
+    }
+
+    /// librime's chord_composer drops a chord when it sees any other key.
+    @Test func aChordInProgressIsNotBrokenOff() {
+        let timer = ManualChordTimer()
+        let session = InputSession(engine: engine, chordTimer: timer)
+        session.setOption("_chord_typing", true)
+        _ = session.handle(KeyEvent(0x73))
+        session.forgetHeldModifiers()
+        #expect(engine.processedKeys == [KeyEvent(0x73)])
+        timer.fire()
+        session.forgetHeldModifiers()
+        #expect(engine.processedKeys.last == KeyEvent(0xffffff, modifiers: .release))
+    }
+
+    /// In librime itself: a Command press whose release never came keeps the
+    /// next tap of Shift from switching modes, unless it is forgotten.
+    @Test(arguments: [false, true])
+    func rimeForgetsAModifierWhoseReleaseItNeverSaw(forgets: Bool) {
+        let session = InputSession(engine: TestRime.engine)
+        defer { session.close() }
+        _ = session.handle(KeyEvent(Keysym.superL, modifiers: .super))
+        if forgets {
+            session.forgetHeldModifiers()
+        }
+        _ = session.handle(KeyEvent(Keysym.shiftL, modifiers: .shift))
+        _ = session.handle(KeyEvent(Keysym.shiftL, modifiers: .release))
+        #expect(session.option("ascii_mode") == forgets)
+    }
+
+    @Test(arguments: [false, true])
+    func rimeTakesAReleaseInACombinationForNoTap(isCombination: Bool) {
+        let session = InputSession(engine: TestRime.engine)
+        defer { session.close() }
+        for letter in "ni".unicodeScalars {
+            _ = session.handle(KeyEvent(Keysym.character(letter)))
+        }
+        _ = session.handle(KeyEvent(Keysym.shiftL, modifiers: .shift))
+        let release = KeyEvent(Keysym.shiftL, modifiers: .release)
+        let result = session.handle(isCombination ? release.asPartOfCombination : release)
+        #expect(!result.handled)
+        #expect(session.option("ascii_mode") == !isCombination)
+        #expect(result.actions.contains(.commit("ni")) == !isCombination)
+        #expect(result.actions.isEmpty == isCombination)
+    }
+
     @Test func theFirstKeyUsesTheSchemasPresentation() throws {
         session.onSchemaChange = { _ in
             self.session.presentation = .init(inlinePreedit: false, linear: true)

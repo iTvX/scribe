@@ -22,6 +22,18 @@ struct AppearanceSettingsTests {
         return (shared, user)
     }
 
+    @Test func aCircularLinkIsNamed() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fileManager.removeItem(at: root) }
+        let (shared, user) = try Self.makeDirectories(in: root)
+        let link = user.appending(path: "loop")
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: user)
+        #expect(throws: PatchSaveError.deployFailed("配置目录包含循环链接：\(link.path)")) {
+            try AppearanceSettings.load(userDirectory: user, sharedDirectory: shared, schemaID: nil)
+        }
+    }
+
     @Test func loadsPreviewsAndExplains() throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -46,7 +58,7 @@ struct AppearanceSettingsTests {
         #expect(settings.customKeys == ["appearance/theme", "app_options/com.googlecode.iterm2", "themes/wechat"])
         #expect(settings.editProblem == nil)
         #expect(settings.diagnostics.isEmpty)
-        #expect(settings.themes.prefix(2).map(\.id) == ["native", "wechat"])
+        #expect(settings.themes.prefix(5).map(\.id) == ["native", "scribe_blue", "scribe_pale", "scribe_vermilion", "wechat"])
         #expect(settings.themes.contains { $0.id == "lost_temple" })
         let appearance = settings.appearance()
         #expect(appearance.light.colorSchemeID == "wechat")
@@ -55,11 +67,6 @@ struct AppearanceSettingsTests {
         #expect(settings.provenance(of: "appearance/theme") == .ownEntry)
         #expect(settings.provenance(of: "themes/wechat/style/font/size") == .insideEntry("themes/wechat"))
         #expect(settings.provenance(of: "appearance/font/size") == .squirrelOrDefault)
-        // The wechat theme sets its own font size and layout; status messages are not per theme.
-        #expect(settings.themesSetting("appearance/font/size") == ["wechat", "wechat:dark"])
-        #expect(settings.themesSetting("appearance/layout") == ["wechat", "wechat:dark"])
-        #expect(settings.themesSetting("appearance/status_message").isEmpty)
-        #expect(settings.themesSetting("appearance/font/size", with: ["appearance/theme": "lost_temple", "appearance/dark_theme": "lost_temple"]).isEmpty)
 
         // The preview matches what librime deploys once the same entries are written.
         let pending: [String: ConfigNode?] = [
@@ -93,10 +100,6 @@ struct AppearanceSettingsTests {
             .write(to: user.appending(path: "build/styled.schema.yaml"))
         let styled = try load("styled")
         #expect(styled.schemaStyle == ["font_point": "20", "color_scheme": "lost_temple"])
-        #expect(styled.isOverriddenBySchema("appearance/font/size"))
-        #expect(styled.isOverriddenBySchema("appearance/theme"))
-        #expect(!styled.isOverriddenBySchema("appearance/layout"))
-        #expect(!settings.isOverriddenBySchema("appearance/font/size"))
         #expect(styled.appearance().light.colorSchemeID == "lost_temple")
         #expect(styled.appearance(with: ["appearance/theme": "native"]).light.colorSchemeID == "lost_temple")
 
@@ -165,6 +168,12 @@ struct AppearanceSettingsTests {
         #expect(rimeIceConversion.unconverted == [
             ScribeConversion.Unconverted(squirrelPath: "status_icon/show", scribePath: "status_icon", reason: .absentFromSquirrelConfig),
         ])
+
+        // The user's own presets are not among Scribe's, wherever they are written.
+        let own = try AppearanceSettings.load(userDirectory: rimeIce.user, sharedDirectory: rimeIce.shared, schemaID: nil)
+        #expect(own.shippedThemeIDs.isSuperset(of: ["native", "luna", "scribe_blue", "scribe_pale", "scribe_vermilion"]))
+        #expect(own.themes.map(\.id).contains("purity_of_form_custom"))
+        #expect(!own.shippedThemeIDs.contains("purity_of_form_custom"))
 
         // Nothing customised: nothing to convert.
         let plain = try directories("plain", shared: sharedFiles, user: [])

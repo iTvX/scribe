@@ -28,7 +28,8 @@ final class MaintenanceQueue {
     }
 
     private(set) var pending: [Task] = []
-    private let engine: MaintenanceEngine
+    /// Owns this queue.
+    private unowned let engine: MaintenanceEngine
 
     init(engine: MaintenanceEngine) {
         self.engine = engine

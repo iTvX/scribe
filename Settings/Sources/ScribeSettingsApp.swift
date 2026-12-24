@@ -1,5 +1,6 @@
 import AppKit
 import RimeKit
+import ScribeUI
 import SwiftUI
 
 @main
@@ -10,6 +11,7 @@ struct ScribeSettingsApp: App {
     @State private var looks: LooksModel
     @State private var session: SettingsSession
     private let updates: SettingsUpdateCoordinator
+    private let reloader: SettingsReloader
 
     init() {
         if CommandLine.arguments.contains("--self-test") {
@@ -36,6 +38,10 @@ struct ScribeSettingsApp: App {
         let runtime = NativeSettingsUpdateRuntime(directories: directories)
         updates = SettingsUpdateCoordinator(runtime: runtime, store: runtime.store, session: session,
                                             defaults: defaults, looks: looks, importer: importer)
+        reloader = SettingsReloader(defaults: defaults, looks: looks) {
+            importer.isWorking || importer.isConfirmingBackup || session.isRecordingShortcut || session.isFrozen
+                || runtime.interactionBlocked || SettingsReloader.isSomethingOpen
+        }
         _importModel = State(initialValue: importer)
         _defaults = State(initialValue: defaults)
         _looks = State(initialValue: looks)
@@ -72,6 +78,7 @@ struct ScribeSettingsApp: App {
     private func launch() {
         guard delegate.updates == nil else { return }
         delegate.updates = updates
+        CandidatePreview.prepareFonts()
         let refresh = { [defaults, looks] in
             defaults.load()
             looks.load(
@@ -83,6 +90,7 @@ struct ScribeSettingsApp: App {
             defaults.hasEdits(.schemas) || defaults.hasEdits(.shortcuts) || looks.hasEdits
         }
         refresh()
+        reloader.start()
         let restored = updates.start(token: Self.argument("--settings-handoff").flatMap(UUID.init(uuidString:)))
         guard !restored else { return }
         // -ScribeConvertOnLaunch YES, for smoke tests in an overridden user directory.

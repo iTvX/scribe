@@ -42,13 +42,24 @@ struct KeyInput: Equatable, Sendable {
     var characters: String?
     var charactersIgnoringModifiers: String?
     var flags: MacModifierFlags
+    /// When the key went down or up, in seconds since the Mac started; 0 if
+    /// the event does not say.
+    var timestamp: TimeInterval
 
-    init(kind: Kind, keyCode: UInt16, characters: String?, charactersIgnoringModifiers: String?, flags: MacModifierFlags) {
+    init(
+        kind: Kind,
+        keyCode: UInt16,
+        characters: String?,
+        charactersIgnoringModifiers: String?,
+        flags: MacModifierFlags,
+        timestamp: TimeInterval = 0
+    ) {
         self.kind = kind
         self.keyCode = keyCode
         self.characters = characters
         self.charactersIgnoringModifiers = charactersIgnoringModifiers
         self.flags = flags
+        self.timestamp = timestamp
     }
 
     init(_ event: NSEvent) {
@@ -59,10 +70,18 @@ struct KeyInput: Equatable, Sendable {
                 keyCode: event.keyCode,
                 characters: event.characters,
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
-                flags: Self.flags(event.modifierFlags)
+                flags: Self.flags(event.modifierFlags),
+                timestamp: event.timestamp
             )
         case .flagsChanged:
-            self.init(kind: .flagsChanged, keyCode: event.keyCode, characters: nil, charactersIgnoringModifiers: nil, flags: Self.flags(event.modifierFlags))
+            self.init(
+                kind: .flagsChanged,
+                keyCode: event.keyCode,
+                characters: nil,
+                charactersIgnoringModifiers: nil,
+                flags: Self.flags(event.modifierFlags),
+                timestamp: event.timestamp
+            )
         default:
             self.init(kind: .other, keyCode: 0, characters: nil, charactersIgnoringModifiers: nil, flags: [])
         }
@@ -95,9 +114,23 @@ struct KeyInput: Equatable, Sendable {
 /// candidate window.
 @MainActor
 final class InputAdapter {
+    private static let capsLockKeyCode: UInt16 = 0x39
+    private static let functionKeyCode: UInt16 = 0x3f
+
     private let session: InputSession
     private let candidates: CandidatePresenting
     private var modifiers: MacModifierFlags = []
+    /// Rime was told about Caps Lock from what the hardware said at the
+    /// activation, and no event has confirmed it yet.
+    private var isCapsLockUnconfirmed = false
+    /// The modifier key that went down last, as long as Rime may take its
+    /// release for the end of a tap.
+    private var tap: Tap?
+    /// Whether the mouse was clicked between two event times. Rime cannot
+    /// know, and would take Shift held for a quick click for a tap of Shift.
+    var hasClick: (_ after: TimeInterval, _ before: TimeInterval) -> Bool = {
+        ClickMonitor.shared.hasClick(after: $0, before: $1)
+    }
     /// The client of the last event, for actions that come without one,
     /// such as a chord released after a delay.
     private var client: TextClient?
@@ -113,6 +146,7 @@ final class InputAdapter {
         didSet {
             session.chordDuration = configuration.chordDuration
             session.presentation = configuration.presentation
+            session.schemaKeys = configuration.schemaKeys
         }
     }
     /// Called when the session starts using a schema, whose style may change
@@ -140,32 +174,72 @@ final class InputAdapter {
     /// The input method became active for the client. It gets no modifier
     /// event for keys already locked or held, so the modifiers come from the
     /// hardware: what this adapter last saw may be long gone, as when the
-    /// keys were let go in another window, and an event that looks unchanged
-    /// against it would be swallowed. The Rime session starts now, if it has
-    /// not yet, so the first key does not wait for it.
+    /// keys were let go in another window. Rime is told about that too, since
+    /// its session goes on from where the window was left. The session starts
+    /// now, if it has not yet, so the first key does not wait for it.
     ///
     /// Returns the keyboard layout the client should type with while Scribe
     /// is active, from `keyboard_layout`, or nil to keep the last one.
     @discardableResult
     func activate(capsLockOn: Bool, heldModifiers: MacModifierFlags = [], client: TextClient? = nil) -> String? {
+        let isReturning = session.isStarted
         session.start()
         onActivate?()
         if let client {
             self.client = client
             session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         }
-        onStateChange?()
-        modifiers = heldModifiers.subtracting(.capsLock)
-        if capsLockOn {
-            modifiers.insert(.capsLock)
+        let held = heldModifiers.subtracting(.capsLock)
+        // The focus may leave and come back while a key is down. Its release
+        // still comes here, and may be the end of a tap.
+        let isStillHeld = !held.isEmpty && held == modifiers.subtracting(.capsLock)
+        if !isStillHeld {
+            tap = nil
         }
+        if isReturning {
+            if !isStillHeld {
+                session.forgetHeldModifiers()
+            }
+            isCapsLockUnconfirmed = capsLockOn != modifiers.contains(.capsLock)
+            updateCapsLock(capsLockOn)
+        }
+        modifiers = capsLockOn ? held.union(.capsLock) : held
+        onStateChange?()
         guard case .named(let layout) = configuration.keyboardLayout else { return nil }
         return layout
     }
 
+    /// Tells Rime that Caps Lock was switched in another window, as if the
+    /// key had been pressed here. Rime then undoes a mode Caps Lock set and,
+    /// with good_old_caps_lock, leaves one chosen with Shift alone. Without
+    /// the modifiers held now, as in Command+Shift+Tab: two of them would
+    /// make Rime ignore the key.
+    private func updateCapsLock(_ isOn: Bool) {
+        let old = modifiers.intersection(.capsLock)
+        for key in MacKeyTranslator.flagsChanged(keyCode: Self.capsLockKeyCode, from: old, to: isOn ? .capsLock : []) {
+            let actions = session.handle(key).actions
+            if let client {
+                apply(actions, to: client)
+            }
+        }
+    }
+
+    /// The first key carries the state it was typed with, and that one counts.
+    /// Caps Lock can also be the key that switches input sources, and the
+    /// hardware may still report it as on right then.
+    private func confirmCapsLock(_ flags: MacModifierFlags) {
+        guard isCapsLockUnconfirmed else { return }
+        isCapsLockUnconfirmed = false
+        guard flags.contains(.capsLock) != modifiers.contains(.capsLock) else { return }
+        updateCapsLock(flags.contains(.capsLock))
+        modifiers.formSymmetricDifference(.capsLock)
+    }
+
     /// Returns whether the key was consumed. Command shortcuts and modifier
-    /// changes always reach the client, so its idea of the held modifiers
-    /// stays right; an event that changes no modifier is consumed.
+    /// events always reach the client, so its idea of the held modifiers
+    /// stays right. That includes an event that changes no modifier, which
+    /// Rime does not hear of: iPhone Mirroring gets each Command event twice,
+    /// and types a letter instead of a shortcut unless both reach it.
     func handle(_ input: KeyInput, client: TextClient) -> Bool {
         self.client = client
         beforeInput?()
@@ -173,18 +247,40 @@ final class InputAdapter {
         session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         switch input.kind {
         case .keyDown:
+            confirmCapsLock(input.flags)
             guard let key = MacKeyTranslator.keyDown(
                 keyCode: input.keyCode,
                 characters: input.characters,
                 charactersIgnoringModifiers: input.charactersIgnoringModifiers,
                 flags: input.flags
-            ) else { return false }
+            ) else {
+                // A Command shortcut, say.
+                tap?.isCombination = true
+                return false
+            }
+            // Rime sees for itself that it was no tap.
+            tap = nil
             let result = session.handle(key)
             apply(result.actions, to: client)
             return result.handled
         case .flagsChanged:
-            guard input.flags != modifiers else { return true }
+            isCapsLockUnconfirmed = false
+            if input.keyCode == Self.functionKeyCode {
+                // On a laptop, Fn makes an arrow key Home, End or a page key,
+                // which some editors keep for themselves.
+                tap?.isCombination = true
+            }
+            guard input.flags != modifiers else { return false }
             for key in MacKeyTranslator.flagsChanged(keyCode: input.keyCode, from: modifiers, to: input.flags) {
+                var key = key
+                if !key.modifiers.contains(.release) {
+                    tap = Tap(start: input.timestamp)
+                } else {
+                    if isCombination(endingAt: input.timestamp) {
+                        key = key.asPartOfCombination
+                    }
+                    tap = nil
+                }
                 apply(session.handle(key).actions, to: client)
             }
             modifiers = input.flags
@@ -192,6 +288,26 @@ final class InputAdapter {
         case .other:
             return false
         }
+    }
+
+    /// A modifier key that is down.
+    private struct Tap {
+        /// When it went down, by the event's own time.
+        var start: TimeInterval
+        /// The client got a key with it that Rime did not see.
+        var isCombination = false
+    }
+
+    /// Whether the modifier key let go at `end` was held for a click, or for
+    /// a key that Rime did not see. The events' own times tell, not what has
+    /// happened by now: a slow app hands the release over late, when the next
+    /// click may have come already. Without good times, as from some remote
+    /// desktop tools, it counts as a tap, so that a real one is never lost.
+    private func isCombination(endingAt end: TimeInterval) -> Bool {
+        guard let tap else { return false }
+        if tap.isCombination { return true }
+        // Holding it for a second is no tap for Rime either.
+        return tap.start > 0 && end - tap.start < 1 && hasClick(tap.start, end)
     }
 
     /// Commits what was typed, unconverted, as when the client loses focus.
@@ -237,7 +353,9 @@ final class InputAdapter {
     /// every session, which would otherwise leave the input marked in the
     /// client and in the window, where no key could clear it.
     func commitBeforeSessionsAreDropped() {
-        guard let client else { return }
+        // Without a session there is nothing to commit, and asking would
+        // start one.
+        guard let client, session.isStarted else { return }
         commitComposition(client: client)
     }
 

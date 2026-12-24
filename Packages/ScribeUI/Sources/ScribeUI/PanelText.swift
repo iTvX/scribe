@@ -192,7 +192,11 @@ struct PanelText {
         replace("[candidate]", with: candidate, in: line)
         replace("[comment]", with: comment, in: line)
         if line.length <= 10 && line.length > 0 {
-            line.addAttribute(.noBreak, value: true, range: NSRange(location: 1, length: line.length - 1))
+            // From the second character on. An emoji or rare character that
+            // starts the line takes several UTF-16 units, and an attribute
+            // starting between them makes TextKit draw each half as a box.
+            let first = (line.string as NSString).rangeOfComposedCharacterSequence(at: 0)
+            line.addAttribute(.noBreak, value: true, range: NSRange(location: first.length, length: line.length - first.length))
         }
         return (line, labelWidth)
     }

@@ -11,7 +11,7 @@
 - `scribe.custom.yaml`：中书格式。
 - `squirrel.custom.yaml`：鼠须管格式，从鼠须管导入的就是这个。
 
-中书自带的 `scribe.yaml`（在 `Scribe.app/Contents/SharedSupport`）只有一项 `compatibility/report_as_squirrel: false`，其余全是注释写的说明，一个键都不设，所以不会盖过任何人的鼠须管设置。不要改自带的文件，升级时会被换掉。
+中书自带的 `scribe.yaml`（在 `Scribe.app/Contents/SharedSupport`）设了 `compatibility/report_as_squirrel: false`，还带了三个可选的主题（见下面「自带的三个主题」），其余是注释写的说明。它不选主题，也不设任何外观或通用的键，所以不会盖过任何人的鼠须管设置。不要改自带的文件，升级时会被换掉。
 
 ## 优先级
 
@@ -41,9 +41,42 @@
 
 `themes` 下的主题和鼠须管的配色方案同名时，**整个替换**那个配色方案，不是逐项覆盖：只在 `scribe.custom.yaml` 里写 `themes/wechat_light/style/inline_preedit: false`，得到的是一个只有这一项的主题，原来配色方案里的颜色、布局都没了。想改鼠须管配色方案里的某一项，就改 `squirrel.custom.yaml`，或者把整套配色方案转成中书的主题（见下面「用中书设置转换」）再改。
 
-另外，配色方案（主题）自己设了的样式盖过 `appearance` 里的同一项，和鼠须管一样：比如主题里写了 `inline_preedit: true`，`appearance/inline_preedit: false` 就不起作用。
+另外，配色方案（主题）自己设了的样式盖过 `appearance` 里的同一项，和鼠须管一样：比如主题里写了 `inline_preedit: true`，`appearance/inline_preedit: false` 就不起作用。在设置的外观页改这样的项，中书会自动为主题建立一份自定义副本，改副本里的值，原主题不变。
 
-`appearance/theme` 选主题。系统是深色模式时，用 `appearance/dark_theme` 指定的主题；没指定就用同一个主题的 `dark` 配色；主题没有 `dark` 就一直用浅色。`theme` 也可以写鼠须管的配色方案名，比如 `aqua`、`native`。
+`appearance/theme` 选主题。系统是深色模式时，用 `appearance/dark_theme` 指定的主题；没指定就用 `appearance/theme` 那个主题的 `dark` 配色；它没有 `dark`，就用鼠须管配置里 `style/color_scheme_dark` 指定的（雾凇拼音自带的 `squirrel.yaml` 就设了）；这也没有，才一直用浅色。想让深色模式跟着浅色主题，把 `dark_theme` 写成和 `theme` 一样，或者在设置的外观页选「跟随浅色主题」。`theme` 也可以写鼠须管的配色方案名，比如 `aqua`、`native`。
+
+## 自带的三个主题
+
+| 名字 | 主题 ID | 样子 |
+| --- | --- | --- |
+| 朱红 | `scribe_vermilion` | 暖白底，高亮是朱红底白字 |
+| 淡色 | `scribe_pale` | 暖白底，高亮是米色底深红字，最不抢眼 |
+| 系统蓝 | `scribe_blue` | 白底，高亮是蓝底白字，接近 macOS 自带输入法 |
+
+三个主题都有浅色和深色配色，跟着系统切换；背景略透明，压在什么内容上字都看得清（对比度不低于 4.5:1，前提是没有把 `alpha` 调低）。不选就不会用上，默认仍是系统配色 `native`。0.2.8 及更早的版本没有这三个主题：要装回旧版的话，先换成别的主题，不然看不出选中的是哪个候选。
+
+选主题有两种办法：
+
+- 中书设置的「外观」页，在「主题」的「浅色模式」里点一个缩略图；「深色模式」留在「跟随浅色主题」。
+- 在 `scribe.custom.yaml` 里写，再重新部署：
+
+```yaml
+patch:
+  appearance/theme: scribe_vermilion
+```
+
+想浅色、深色用不同的主题，再加一行 `appearance/dark_theme: scribe_blue`，深色时用系统蓝的深色配色。
+
+主题只管颜色、字体、圆角、间距和一个候选怎么排（`candidate_format`，带序号）。横排还是竖排（`layout`）、文字方向（`orientation`）、输入码显示在哪里（`inline_preedit`）、翻页箭头（`show_paging`）和候选字号（`font/size`）都不设，照用你在 `appearance` 或鼠须管的 `style` 里的设置，也可以在「外观」页里直接改，或者接着用 `appearance/…` 改。原来的横排、字号如果写在旧的主题或配色方案里，就只跟着那个主题，换过来后要再设一次：
+
+```yaml
+patch:
+  appearance/theme: scribe_vermilion
+  appearance/layout: linear
+  appearance/font/size: 18
+```
+
+想改主题自己设了的部分，直接在设置的「外观」页改就行，中书会自动照当前主题做一份自定义副本，改的是副本，原主题不变；也可以在 `scribe.custom.yaml` 里只改其中一项，比如 `themes/scribe_vermilion/light/highlight_background: "#8C1D18"`。自己的主题写成 `themes/<ID>`，和自带的并存；如果把 `themes` 整个换掉，自带的三个就不在列表里了。
 
 ## 设置一览
 
@@ -69,15 +102,15 @@
 | `appearance/orientation` | `style/text_orientation` | `horizontal` / `vertical` | 文字横写 / 竖写 |
 | `appearance/inline_preedit` | `style/inline_preedit` | 是 / 否 | 输入码显示在光标处，否则显示在候选窗里 |
 | `appearance/inline_candidate` | `style/inline_candidate` | 是 / 否 | 光标处显示当前高亮的候选，而不是输入码 |
-| `appearance/translucency` | `style/translucency` | 是 / 否 | 毛玻璃背景，背景色半透明时才看得出 |
+| `appearance/translucency` | `style/translucency` | 是 / 否 | 毛玻璃背景，背景色半透明时才看得出；系统配色的背景不透明，打开也没有变化 |
 | `appearance/mutual_exclusive` | `style/mutual_exclusive` | 是 / 否 | 半透明的颜色不互相叠加 |
 | `appearance/show_paging` | `style/show_paging` | 是 / 否 | 显示翻页箭头 |
 | `appearance/candidate_format` | `style/candidate_format` | 文字 | 一个候选怎么排，用 `[label]`、`[candidate]`、`[comment]`；鼠须管旧写法 `%c`、`%@` 也认 |
-| `appearance/font/face`、`appearance/font/size` | `style/font_face`、`style/font_point` | 字体名、点数 | 候选的字体 |
+| `appearance/font/face`、`appearance/font/size` | `style/font_face`、`style/font_point` | 字体名、点数 | 候选的字体；可以写几个，用逗号隔开，没有安装的跳过 |
 | `appearance/label_font/face`、`…/size` | `style/label_font_face`、`style/label_font_point` | 字体名、点数 | 序号的字体 |
 | `appearance/comment_font/face`、`…/size` | `style/comment_font_face`、`style/comment_font_point` | 字体名、点数 | 注释的字体 |
 | `appearance/preedit_font/face`、`…/size` | `style/preedit_font_face`、`style/preedit_font_point` | 字体名、点数 | 候选窗里输入码的字体 |
-| `appearance/alpha` | `style/alpha` | 0 到 1 | 整个候选窗的不透明度 |
+| `appearance/alpha` | `style/alpha` | 0 到 1 | 整个候选窗的不透明度；中书设置里最低调到 20%，0 就完全看不见了 |
 | `appearance/corner_radius` | `style/corner_radius` | 点 | 候选窗的圆角 |
 | `appearance/highlight_corner_radius` | `style/hilited_corner_radius` | 点 | 高亮框的圆角 |
 | `appearance/padding/horizontal` | `style/border_width` | 点 | 候选窗左右的边距 |
@@ -87,7 +120,7 @@
 | `appearance/baseline_offset` | `style/base_offset` | 点 | 文字基线的偏移 |
 | `appearance/shadow_size` | `style/shadow_size` | 点 | 高亮的阴影大小 |
 | `appearance/highlight_expansion` | `style/surrounding_extra_expansion` | 点 | 其他候选背景的大小 |
-| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 记住候选窗的大小，减少跳动 |
+| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 记住候选窗的大小，减少跳动。只对竖写（`orientation: vertical`）起作用，所以中书设置里文字方向是「竖写」时才显示这一项 |
 | `appearance/status_message` | `style/status_message_type` | `long` / `short` / `mix` | 中西文、方案提示用完整名字、简称，还是有简称时用简称 |
 
 主题的 `style` 和配色的 `style` 可以设上表从 `layout` 到 `highlight_expansion` 的键，对应鼠须管配色方案里同名的键（比如 `themes/<ID>/style/padding/horizontal` 对应 `preset_color_schemes/<ID>/border_width`）。
@@ -150,7 +183,7 @@ patch:
     corner_radius: 5
     border_height: 0
     border_width: 8
-    font_face: PingFangSC
+    font_face: PingFangSC-Regular
     font_point: 16
     label_font_point: 12
     back_color: 0xFFFFFF
@@ -166,7 +199,7 @@ patch:
     corner_radius: 5
     border_height: 0
     border_width: 8
-    font_face: PingFangSC
+    font_face: PingFangSC-Regular
     font_point: 16
     label_font_point: 12
     back_color: 0x2D2D2D
@@ -197,7 +230,7 @@ patch:
     style:
       corner_radius: 5
       font:
-        face: PingFangSC
+        face: PingFangSC-Regular
         size: 16
       label_font:
         size: 12
@@ -218,7 +251,7 @@ patch:
     style:
       corner_radius: 5
       font:
-        face: PingFangSC
+        face: PingFangSC-Regular
         size: 16
       label_font:
         size: 12
@@ -242,7 +275,7 @@ patch:
       layout: linear
       corner_radius: 5
       padding: { horizontal: 8, vertical: 0 }
-      font: { face: PingFangSC, size: 16 }
+      font: { face: PingFangSC-Regular, size: 16 }
       label_font: { size: 12 }
     light:
       background: "#FFFFFF"

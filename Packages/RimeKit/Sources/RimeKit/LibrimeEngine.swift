@@ -156,18 +156,30 @@ public final class LibrimeEngine: RimeEngine {
 
     /// Starts synchronizing user data with the sync directory, in librime's
     /// maintenance thread. librime closes all sessions first, even when it
-    /// then refuses to start.
+    /// then refuses to start. False while librime is not running.
     @discardableResult
     public func syncUserData() -> Bool {
+        guard isRunning else { return false }
+        // librime knows the tasks of a sync only once its deployer module is
+        // loaded, which start does not do and start_maintenance does. With no
+        // traits this keeps the directories.
+        api.pointee.deployer_initialize(nil)
         startNewGeneration()
         return api.pointee.sync_user_data()
     }
 
-    /// Nil while librime is not running.
+    /// Asked before librime creates a session; false refuses it. The session
+    /// starts with the schema used last, and librime opens that schema's user
+    /// dictionaries unless another session already has them open. The same
+    /// goes for a session that switches schemas, which is not asked about here.
+    public var allowsNewSession: (() -> Bool)?
+
+    /// Nil while librime is not running, or if `allowsNewSession` refuses.
     public func createSession() -> RimeSessionID? {
-        guard isRunning else { return nil }
+        guard isRunning, allowsNewSession?() ?? true else { return nil }
         let id = api.pointee.create_session()
-        return id == 0 ? nil : RimeSessionID(rawValue: UInt(id), generation: sessionGeneration)
+        guard id != 0 else { return nil }
+        return RimeSessionID(rawValue: UInt(id), generation: sessionGeneration)
     }
 
     /// False for an ID from before the last restart or sync, even if librime

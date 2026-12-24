@@ -38,18 +38,18 @@ struct SettingsFieldDraft: Codable, Equatable {
         guard let value = scanner.scanDouble(), scanner.isAtEnd, value.isFinite else { return nil }
         return value
     }
-
-    var isValid: Bool {
-        guard let minimum, let maximum else { return true }
-        guard let value = Self.parseNumber(text) else { return false }
-        return (minimum...maximum).contains(value)
-    }
 }
 
 struct LooksDraft: Codable, Equatable {
+    /// Edits as `AppearanceEditor` makes them. Drafts from before 0.3.0 have
+    /// no format: some of their edits could not show, and single values of
+    /// copies were edits of their own.
+    static let currentFormat = 2
+
     var original: String?
     var edits: AppearanceEdits
     var fields: [String: SettingsFieldDraft]
+    var format: Int?
 }
 
 /// Private recovery data, never a configuration patch and never auto-saved to YAML.

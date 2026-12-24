@@ -9,16 +9,15 @@ struct SchemasView: View {
     @State private var copied = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsHeader(title: "输入方案", subtitle: "选择常用的输入方式，按习惯排列。")
+        SettingsPageView(title: "输入方案", subtitle: "选择常用的输入方式，按习惯排列。") {
             if model.loaded == nil, let error = model.loadError {
-                LoadErrorView(message: error)
+                LoadErrorView(message: error, file: model.readOnlyFile, reload: model.reload)
             } else {
                 SettingsScroll {
-                    SettingsCard(title: "常用方案", subtitle: "第一项为默认方案。拖动手柄调整顺序。", icon: "character.book.closed") {
+                    SettingsCard(title: "常用方案", subtitle: "第一项为默认方案。拖动手柄调整顺序。") {
                         VStack(spacing: 0) {
                             ForEach(Array(model.schemaItems.enumerated()), id: \.element.id) { index, item in
-                                if index > 0 { Divider().padding(.leading, 32) }
+                                if index > 0 { Divider().padding(.leading, 30) }
                                 row(item, index: index)
                                     .draggable(item.id.uuidString)
                                     .dropDestination(for: String.self) { ids, _ in
@@ -38,24 +37,22 @@ struct SchemasView: View {
                         }
                         .disabled(!editable)
                     }
-                    SettingsCard(title: "候选数量", icon: "list.number") {
-                        HStack {
-                            Text("每页显示")
-                            Spacer()
+                    SettingsCard(title: "候选数量") {
+                        SettingsFieldRow(title: "每页显示") {
                             Picker("每页候选数量", selection: $model.pageSize) {
                                 ForEach(1...10, id: \.self) { Text("\($0) 个").tag($0) }
-                            }.labelsHidden().frame(width: 100).disabled(!editable)
+                            }.labelsHidden().fixedSize().disabled(!editable)
                         }
                         if !pageSizeNotes.isEmpty {
                             DisclosureGroup("部分方案有自己的候选数量") {
-                                ForEach(pageSizeNotes, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
+                                ForEach(pageSizeNotes, id: \.self) { Text($0).font(.callout).foregroundStyle(SettingsStyle.secondary) }
                             }.font(.callout)
                         }
                     }
                     if let plum = model.plum {
                         SettingsDisclosure(title: "安装更多方案", subtitle: "使用东风破（plum）安装社区方案") {
                             Text("输入配方，拷贝命令到终端运行。完成后重新部署中书，再添加新方案。")
-                                .font(.callout).foregroundStyle(.secondary)
+                                .font(.callout).foregroundStyle(SettingsStyle.secondary)
                             TextField("安装配方", text: $session.recipe, prompt: Text("例如 iDvel/rime-ice:others/recipes/full"))
                                 .textFieldStyle(.roundedBorder)
                             HStack(alignment: .top) {
@@ -66,14 +63,14 @@ struct SchemasView: View {
                                     NSPasteboard.general.setString(plum.command(recipe: session.recipe), forType: .string)
                                     copied = true
                                 }.disabled(session.recipe.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            }.padding(12).background(SettingsStyle.canvas, in: RoundedRectangle(cornerRadius: 8))
-                            DisclosureGroup("工具位置") { Text(plum.tool.path).font(.caption).textSelection(.enabled) }
+                            }.padding(12).settingsBox(cornerRadius: 8)
+                            DisclosureGroup("工具位置") { Text(plum.tool.path).font(.caption).textSelection(.enabled) }.font(.callout)
                         }
                     }
                 }
             }
-            Divider()
-            SaveBar(model: model, page: .schemas)
+        } bar: {
+            if model.loaded != nil { SaveBar(model: model, page: .schemas) }
         }
         .onChange(of: session.recipe) { copied = false }
         .sheet(isPresented: $adding) { AddSchemaSheet(model: model) }
@@ -83,11 +80,12 @@ struct SchemasView: View {
 
     private func row(_ item: DefaultsModel.SchemaItem, index: Int) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(.tertiary)
+            Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(SettingsStyle.secondary)
+                .opacity(editable ? 1 : 0.4)
                 .frame(width: 18).accessibilityLabel("拖动调整方案顺序")
             Text(model.name(ofSchema: item.schemaID)).font(.system(size: 13, weight: .medium))
                 .help(item.schemaID)
-            if index == 0 { SettingsBadge(title: "默认", accent: true) }
+            if index == 0 { SettingsBadge(title: "默认") }
             if item.schemaID == model.activeSchema { SettingsBadge(title: "当前使用") }
             Spacer(minLength: 4)
             Menu {
@@ -148,13 +146,13 @@ private struct AddSchemaSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(schema.name)
-                            Text(schema.id).font(.caption).foregroundStyle(.secondary)
+                            Text(schema.id).font(.caption).foregroundStyle(SettingsStyle.secondary)
                         }
                         Spacer()
                         Button("添加") { model.addSchema(schema.id) }
                     }.padding(.vertical, 6).accessibilityElement(children: .contain)
                 }.listStyle(.plain)
             }
-        }.padding(24).frame(width: 470, height: 430).tint(SettingsStyle.accent)
+        }.padding(24).frame(width: 470, height: 430)
     }
 }

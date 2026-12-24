@@ -70,9 +70,13 @@ public struct ScribeConfigSource: ConfigSource, Equatable, Sendable {
     /// preset is served from a Scribe theme, which replaces a Squirrel
     /// preset with the same ID as a whole.
     public func owns(_ squirrelPath: String) -> Bool {
-        let segments = squirrelPath.drop { $0 == "/" }.split(separator: "/", omittingEmptySubsequences: false)
-        return segments.count >= 2 && segments[0] == "preset_color_schemes"
-            && servedPresetIDs.contains(String(segments[1]))
+        // Asked for every value of a theme that the Scribe config leaves out.
+        guard !servedPresetIDs.isEmpty else { return false }
+        let path = squirrelPath.drop { $0 == "/" }
+        let prefix = "preset_color_schemes/"
+        guard path.hasPrefix(prefix) else { return false }
+        let id = path.dropFirst(prefix.count).prefix { $0 != "/" }
+        return servedPresetIDs.contains { $0 == id }
     }
 
     public func string(at path: String) -> String? { squirrelConfig.string(at: path) }

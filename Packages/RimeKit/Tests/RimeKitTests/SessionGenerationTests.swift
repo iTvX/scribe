@@ -46,4 +46,24 @@ import Testing
         #expect(session == RimeSessionID(rawValue: session.rawValue, generation: engine.sessionGeneration))
         #expect(session != RimeSessionID(rawValue: session.rawValue, generation: engine.sessionGeneration - 1))
     }
+
+    /// Any session can open user dictionaries: the schema used last may not be
+    /// one that another session has.
+    @Test func everySessionNeedsPermission() throws {
+        var asked = 0
+        var allows = false
+        engine.allowsNewSession = { asked += 1; return allows }
+        defer { engine.allowsNewSession = nil }
+
+        #expect(engine.createSession() == nil)
+        #expect(asked == 1)
+        allows = true
+        let first = try #require(engine.createSession())
+        defer { engine.destroySession(first) }
+        #expect(asked == 2)
+        allows = false
+        #expect(engine.createSession() == nil)
+        #expect(asked == 3)
+        #expect(engine.sessionExists(first))
+    }
 }

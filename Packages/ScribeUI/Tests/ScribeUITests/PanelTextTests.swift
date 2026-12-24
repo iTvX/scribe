@@ -171,6 +171,28 @@ import Testing
         #expect(noBreaks(in: text.candidateRanges[1]).isEmpty)
     }
 
+    /// Without a label, an emoji or rare character starts the line. The
+    /// no-break mark must not start inside it: the halves of a surrogate
+    /// pair then get different attributes and draw as missing glyphs.
+    @Test(arguments: ["😄", "🇨🇳", "👨\u{200D}👩\u{200D}👧", "1️⃣", "❤️", "𠮷", "😄开心"])
+    func theFirstCharacterStaysWhole(_ candidate: String) throws {
+        let theme = panelTheme { $0.candidateFormat = CandidateFormat("[candidate] [comment]") }
+        let snapshot = CandidateSnapshot(entries: [.init(label: "1", text: candidate), .init(label: "2", text: candidate)])
+        let text = try #require(PanelText(PanelContent(snapshot), theme: theme))
+        let string = text.string.string as NSString
+        for row in text.candidateRanges {
+            let first = string.rangeOfComposedCharacterSequence(at: row.location)
+            #expect((row.location..<NSMaxRange(row)).allSatisfy { index in
+                (text.string.attribute(.noBreak, at: index, effectiveRange: nil) as? Bool == true) == (index >= NSMaxRange(first))
+            })
+        }
+        let runs = CTLineGetGlyphRuns(CTLineCreateWithAttributedString(text.string)) as! [CTRun]
+        let fonts = runs.compactMap { (CTRunGetAttributes($0) as NSDictionary)[kCTFontAttributeName] }
+            .map { CTFontCopyPostScriptName($0 as! CTFont) as String }
+        #expect(!fonts.isEmpty)
+        #expect(!fonts.contains { $0.contains("LastResort") }, "\(fonts)")
+    }
+
     @Test func pagingFollowsTheSnapshot() throws {
         let middle = try #require(PanelText(PanelContent(CandidateSnapshot(entries: page.entries, pageNumber: 2, isLastPage: false)), theme: panelTheme()))
         #expect(middle.canPageUp && middle.canPageDown)

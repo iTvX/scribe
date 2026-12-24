@@ -35,6 +35,13 @@ enum Snapshot {
         return root
     }
 
+    /// The cases of `scribe-cases.json` were added after the older system's
+    /// images were made, so only macOS 27.2 and later have baselines for them.
+    static var hasScribeOnlyBaselines: Bool {
+        if #available(macOS 27.2, *) { return true }
+        return false
+    }
+
     static var referenceDirectory: URL { fixturesDirectory.appending(path: "squirrel") }
 
     static func baselineURL(suite: String, name: String) -> URL {

@@ -312,4 +312,64 @@ struct SchemaCatalogTests {
         ])
         #expect(!LibrimeEngine.shared.isRunning)
     }
+
+    /// librime writes default.yaml's page size into every schema it deploys.
+    @Test func onlySchemasWithTheirOwnPageSizeOverrideIt() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let (shared, user) = (root.appending(path: "shared"), root.appending(path: "Scribe"))
+        defer { try? fileManager.removeItem(at: root) }
+        try fileManager.createDirectory(at: user, withIntermediateDirectories: true)
+        try fileManager.copyItem(at: CustomPatchWriterTests.shared, to: shared)
+        // scribe_test sets 5, which is also what default.yaml has.
+        let source = try ConfigFixtures.text(shared.appending(path: "scribe_test.schema.yaml"))
+        #expect(source.contains("menu:\n  page_size: 5\n"))
+        let plain = source.replacing("menu:\n  page_size: 5\n", with: "")
+        let ids = ["scribe_test", "plain", "patched"]
+        for id in ["plain", "patched"] {
+            try Data(plain.replacing("schema_id: scribe_test", with: "schema_id: \(id)").utf8)
+                .write(to: user.appending(path: "\(id).schema.yaml"))
+        }
+        try Data("patch:\n  \"menu/page_size\": 7\n".utf8).write(to: user.appending(path: "patched.custom.yaml"))
+        let list = ids.map { "    - schema: \($0)\n" }.joined()
+        try Data("patch:\n  schema_list:\n\(list)".utf8).write(to: user.appending(path: "default.custom.yaml"))
+
+        let engine = LibrimeEngine.shared
+        engine.start(RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user, minimumLogLevel: 2))
+        #expect(engine.deploy())
+        engine.stop()
+        #expect(try ConfigFixtures.text(user.appending(path: "build/plain.schema.yaml")).contains("page_size: 5"))
+        let overrides = SchemaCatalog.overrides(for: ids, userDirectory: user, sharedDirectory: shared)
+        #expect(overrides.map(\.schemaID) == ids)
+        #expect(overrides.map(\.pageSize) == [5, nil, 7])
+    }
+
+    /// A schema taken off the list keeps its old build, with the page size of
+    /// then. Back on the list, that is not its own before the next deploy.
+    @Test func aBuildFromBeforeThePageSizeChangedIsNoOverride() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appending(path: "ScribeConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let (shared, user) = (root.appending(path: "shared"), root.appending(path: "Scribe"))
+        defer { try? fileManager.removeItem(at: root) }
+        try fileManager.createDirectory(at: user, withIntermediateDirectories: true)
+        try fileManager.copyItem(at: CustomPatchWriterTests.shared, to: shared)
+        let source = try ConfigFixtures.text(shared.appending(path: "scribe_test.schema.yaml"))
+        try Data(source.replacing("menu:\n  page_size: 5\n", with: "").replacing("schema_id: scribe_test", with: "schema_id: plain").utf8)
+            .write(to: user.appending(path: "plain.schema.yaml"))
+        let custom = user.appending(path: "default.custom.yaml")
+        // librime compares whole seconds, so each version of the file is a minute newer.
+        for (minute, text) in ["{schema_list: [{schema: plain}]}", "{schema_list: [{schema: scribe_test}], menu/page_size: 9}"].enumerated() {
+            try Data("patch: \(text)\n".utf8).write(to: custom)
+            let date = Date(timeIntervalSince1970: 1_700_000_000 + Double(minute) * 60)
+            try fileManager.setAttributes([.modificationDate: date], ofItemAtPath: custom.path(percentEncoded: false))
+            let engine = LibrimeEngine.shared
+            engine.start(RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user, minimumLogLevel: 2))
+            #expect(engine.deploy())
+            engine.stop()
+        }
+        #expect(try ConfigFixtures.text(user.appending(path: "build/default.yaml")).contains("page_size: 9"))
+        #expect(try ConfigFixtures.text(user.appending(path: "build/plain.schema.yaml")).contains("page_size: 5"))
+        let overrides = SchemaCatalog.overrides(for: ["scribe_test", "plain"], userDirectory: user, sharedDirectory: shared)
+        #expect(overrides.filter { $0.pageSize != nil }.map(\.schemaID) == ["scribe_test"])
+    }
 }

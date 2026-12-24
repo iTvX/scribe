@@ -31,6 +31,8 @@ public enum PatchSaveError: Error, Equatable, Sendable {
     case notUTF8
     /// librime is running in this process; the checks need it to themselves.
     case engineBusy
+    /// librime cannot parse the file as it is, and ignores all of it.
+    case syntaxError(BrokenConfigFile)
     /// The file has a layout the editor cannot change safely.
     case unsupportedLayout(line: Int, reason: UnsupportedLayout)
     /// librime cannot read the new text.

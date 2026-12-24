@@ -6,25 +6,26 @@ struct ImportView: View {
     @State private var isChoosingSource = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsHeader(title: "导入配置", subtitle: "把熟悉的输入习惯带到中书。")
+        SettingsPageView(title: "导入配置", subtitle: "把熟悉的输入习惯带到中书。") {
             if case .finished(let report) = model.phase {
-                MigrationReportView(report: report, userWords: model.userWords, onDone: model.reset)
+                MigrationReportView(report: report, userWords: model.userWords)
             } else {
                 form
             }
+        } bar: {
+            if case .finished = model.phase { MigrationReportBar(onDone: model.reset) }
         }
     }
 
     private var form: some View {
         SettingsScroll {
-            SettingsCard(title: "从鼠须管迁移", subtitle: "导入方案、外观和学到的词，继续熟悉的输入方式。", icon: "square.and.arrow.down") {
+            SettingsCard(title: "从鼠须管迁移", subtitle: "导入方案、外观和学到的词，继续熟悉的输入方式。") {
                 HStack(spacing: 14) {
-                    Image(systemName: "folder").font(.system(size: 25)).foregroundStyle(SettingsStyle.accent)
-                        .frame(width: 50, height: 50).background(SettingsStyle.canvas, in: RoundedRectangle(cornerRadius: 10))
+                    Image(systemName: "folder").font(.system(size: 22)).foregroundStyle(SettingsStyle.secondary)
+                        .frame(width: 46, height: 46).settingsBox(cornerRadius: 10).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("配置来源").font(.callout.weight(.medium))
-                        Text(model.source.displayPath).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(model.source.displayPath).font(.callout).foregroundStyle(SettingsStyle.secondary).textSelection(.enabled)
                     }
                     Spacer()
                     Button("选择目录…") { isChoosingSource = true }.disabled(model.isImporting)
@@ -33,10 +34,10 @@ struct ImportView: View {
                 HStack {
                     Text("导入到中书").font(.callout)
                     Spacer()
-                    Text(model.destination.displayPath).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(model.destination.displayPath).font(.callout).foregroundStyle(SettingsStyle.secondary).textSelection(.enabled)
                 }
             }
-            SettingsCard(title: "原来的配置会保留", icon: "checkmark.shield") {
+            SettingsCard(title: "原来的配置会保留") {
                 SettingsHint(text: "鼠须管目录只读取，不修改。", icon: "checkmark")
                 SettingsHint(text: "中书已有配置会先完整备份，再导入新内容。", icon: "checkmark")
                 SettingsHint(text: "学到的用户词会合并；个别失败会在导入报告中列出。", icon: "checkmark")
@@ -44,17 +45,16 @@ struct ImportView: View {
             HStack(spacing: 12) {
                 if case .importing(let progress) = model.phase {
                     ProgressView().controlSize(.small)
-                    Text(progress).font(.callout).foregroundStyle(.secondary)
+                    Text(progress).font(.callout).foregroundStyle(SettingsStyle.secondary)
                 } else if case .failed(let message) = model.phase {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                    SettingsNotice(text: message, color: .red).font(.callout).textSelection(.enabled)
                 } else {
                     Text("导入后会显示完整结果。")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(SettingsStyle.secondary)
                 }
                 Spacer(minLength: 10)
                 Button(isFailed ? "重新导入" : "开始导入", action: model.requestImport)
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .settingsProminent().controlSize(.large)
                     .keyboardShortcut(.defaultAction).disabled(model.isImporting)
             }.padding(.vertical, 2)
             SettingsDisclosure(title: "查看导入范围", subtitle: "文件处理、用户词库与同步目录") {

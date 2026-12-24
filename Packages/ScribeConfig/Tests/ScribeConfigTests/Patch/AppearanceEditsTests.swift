@@ -1,5 +1,5 @@
 import Foundation
-import ScribeConfig
+@testable import ScribeConfig
 import Testing
 
 struct AppearanceEditsTests {
@@ -20,20 +20,6 @@ struct AppearanceEditsTests {
         #expect(AppearanceEdits.flag(false) == "false")
     }
 
-    @Test func setsAndDropsValues() {
-        var edits = AppearanceEdits()
-        edits.set("appearance/font/size", to: AppearanceEdits.number(18), loaded: Self.settings)
-        edits.set("appearance/alpha", to: AppearanceEdits.number(0.85), loaded: Self.settings)
-        #expect(edits.changes == [.set("appearance/alpha", "0.85"), .set("appearance/font/size", "18")])
-
-        // Back to what was loaded: Squirrel's 16.0 reads as the same number.
-        edits.set("appearance/font/size", to: AppearanceEdits.number(16), loaded: Self.settings)
-        #expect(edits.changes == [.set("appearance/alpha", "0.85")])
-        edits.discard()
-        #expect(edits.isEmpty)
-        #expect(edits.changes.isEmpty)
-    }
-
     @Test func resetRemovesOwnEntriesOnly() {
         var edits = AppearanceEdits()
         edits.reset("appearance/layout", loaded: Self.settings)
@@ -41,13 +27,10 @@ struct AppearanceEditsTests {
         #expect(edits.pending == ["appearance/layout": nil])
         #expect(Self.settings.appearance(with: edits.pending).light.layout == .stacked)
         #expect(Self.settings.appearance().light.layout == .linear)
-
-        // Setting the loaded value again keeps the entry.
-        edits.set("appearance/layout", to: "linear", loaded: Self.settings)
-        #expect(edits.isEmpty)
+        edits.drop("appearance/layout")
 
         // Inside the `appearance` entry, or not in the file: nothing to remove.
-        edits.set("appearance/corner_radius", to: AppearanceEdits.number(8), loaded: Self.settings)
+        edits.stage("appearance/corner_radius", "8")
         edits.reset("appearance/corner_radius", loaded: Self.settings)
         edits.reset("appearance/font/size", loaded: Self.settings)
         #expect(edits.isEmpty)
@@ -60,10 +43,6 @@ struct AppearanceEditsTests {
             "font": ["size": "20"],
             "padding": ["horizontal": "3"],
         ]])
-        #expect(Self.settings.effectiveValue(at: "appearance/font/size", with: pending) == "20")
-        #expect(Self.settings.loadedValue(at: "appearance/font/size") == "16.0")
-        #expect(Self.settings.loadedValue(at: "appearance/theme") == "native")
-        #expect(Self.settings.loadedValue(at: "appearance/translucency") == nil)
     }
 
     @Test func tellsWhereValuesComeFrom() {

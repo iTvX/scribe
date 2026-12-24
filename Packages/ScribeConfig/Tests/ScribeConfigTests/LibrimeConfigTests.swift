@@ -286,9 +286,10 @@ struct LibrimeConfigTests {
         let themes = try #require(engine.withConfig(.deployed("squirrel")) { squirrel in
             engine.withConfig(.deployed("scribe")) { availableThemes(scribe: $0, squirrel: squirrel) }
         } ?? nil)
-        #expect(themes.count == 22)
-        #expect(themes.prefix(2).map(\.id) == ["native", "wechat"])
-        #expect(themes[1].hasDark)
+        #expect(themes.count == 25)
+        // native, Scribe's own themes with the user's, then Squirrel's presets.
+        #expect(themes.prefix(5).map(\.id) == ["native", "scribe_blue", "scribe_pale", "scribe_vermilion", "wechat"])
+        #expect(themes[4].hasDark)
     }
 
     @Test func unquotedColorIsNull() throws {

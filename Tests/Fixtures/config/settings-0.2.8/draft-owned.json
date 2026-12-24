@@ -1,0 +1,36 @@
+{
+  "edits": {
+    "edits": {
+      "appearance/font/size": {
+        "set": {
+          "_0": {
+            "scalar": {
+              "_0": "26"
+            }
+          }
+        }
+      },
+      "appearance/inline_preedit": {
+        "set": {
+          "_0": {
+            "scalar": {
+              "_0": "false"
+            }
+          }
+        }
+      }
+    }
+  },
+  "fields": {
+    "appearance/font/size": {
+      "maximum": 200,
+      "minimum": 1,
+      "text": "26"
+    },
+    "appearance/line_spacing": {
+      "maximum": 100,
+      "minimum": 0,
+      "text": "2x"
+    }
+  }
+}
