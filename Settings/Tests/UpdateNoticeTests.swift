@@ -133,6 +133,59 @@ struct UpdateNoticeTests {
 
     // MARK: - A draft that could not be restored
 
+    @Test func aFailedRestoreStaysUntilItIsTriedAgain() throws {
+        let f = try Fixture()
+        leaveDraft(f)
+        try f.setStore(0o755)
+        let new = f.models()
+        let runtime = runtime(200)
+        let window = f.coordinator(new, runtime)
+        #expect(!window.start(scheduled: false))
+        #expect(!new.session.isFrozen)
+        #expect(new.session.notice == .notRestored)
+        window.tick(); window.tick(now: after(3600))
+        #expect(new.session.notice == .notRestored)
+        window.retry()
+        #expect(new.session.notice == .notRestored)
+
+        // Nothing changes under the user's hands when the store works again.
+        try f.setStore(0o700)
+        window.tick()
+        #expect(new.session.notice == .notRestored)
+        #expect(new.defaults.pageSize != 9)
+
+        // Nor does the draft take the place of newer edits, or disturb an import.
+        #expect(new.defaults.addHotkey("F5") == nil)
+        window.retry()
+        #expect(new.session.notice == .restoreBlocked)
+        #expect(new.defaults.hotkeys.last == "F5")
+        new.defaults.revert(.shortcuts)
+        new.importer.isConfirmingBackup = true
+        window.tick()
+        window.retry()
+        #expect(new.session.notice == .restoreBlocked)
+        #expect(new.defaults.pageSize != 9)
+        new.importer.isConfirmingBackup = false
+
+        let picked = f.root.appending(path: "picked", directoryHint: .isDirectory)
+        new.session.recipe = "iDvel/rime-ice:others/recipes/full"
+        new.importer.source = picked
+        window.retry()
+        #expect(new.defaults.pageSize == 9)
+        #expect(new.session.recipe == "iDvel/rime-ice:others/recipes/full")
+        #expect(new.importer.source == picked)
+        #expect(new.session.notice == .restoredEdits)
+        // Claimed, so that no second window restores it.
+        #expect(try f.store.records().map(\.source) == [runtime.process])
+        window.tick(now: after(3600))
+        #expect(new.session.notice == .restoredEdits)
+        new.session.recipe = ""
+        new.defaults.save(.schemas)
+        window.tick()
+        #expect(new.session.notice == nil)
+        #expect(try f.store.records().isEmpty)
+    }
+
     @Test func aFailedRestoreIsOverWhenThereIsNoDraft() throws {
         let f = try Fixture()
         leaveDraft(f) { _ in }
@@ -147,6 +200,86 @@ struct UpdateNoticeTests {
         #expect(new.session.notice == nil)
         // The installer would take a window without a lease for an old one.
         #expect(try f.store.lease(for: .init(pid: 200, launchedAt: 1)) != nil)
+    }
+
+    /// The banner said that the draft is kept, and the window stayed open
+    /// until the draft was more than a week old.
+    @Test func aDraftThatCouldNotBeRestoredIsNotDropped() throws {
+        let f = try Fixture()
+        let old = f.models()
+        old.defaults.pageSize = 9
+        let day: TimeInterval = 24 * 60 * 60
+        try f.store.create(SettingsHandoff(source: .init(pid: 100, launchedAt: 1), targetBuild: "1", createdAt: after(-7.5 * day),
+                                           phase: .cancelled, draft: old.draft))
+        try f.setStore(0o755)
+        let new = f.models()
+        let window = f.coordinator(new, runtime(200))
+        window.start(scheduled: false, now: after(-day))
+        try f.setStore(0o700)
+        window.tick()
+        #expect(new.session.notice == .notRestored)
+        window.retry()
+        #expect(new.session.notice == .restoredEdits)
+        #expect(new.defaults.pageSize == 9)
+    }
+
+    /// What cannot be claimed is not shown either, since a second window could
+    /// restore the same edits.
+    @Test func aDraftThatCannotBeClaimedIsNotShown() throws {
+        let f = try Fixture()
+        leaveDraft(f)
+        try f.setStore(0o500)
+        let new = f.models()
+        let window = f.coordinator(new, runtime(200))
+        window.start(scheduled: false)
+        for _ in 0..<2 {
+            #expect(new.session.notice == .notRestored)
+            #expect(new.defaults.pageSize != 9)
+            window.retry()
+        }
+        try f.setStore(0o700)
+        window.retry()
+        #expect(new.session.notice == .restoredEdits)
+        #expect(new.defaults.pageSize == 9)
+    }
+
+    /// 重试 also reads the configuration again: a draft needs one to go with.
+    @Test func aRestoreWithoutAConfigurationIsTriedAgain() throws {
+        let f = try Fixture()
+        leaveDraft(f)
+        let loop = f.user.appending(path: "loop")
+        try FileManager.default.createSymbolicLink(at: loop, withDestinationURL: f.user)
+        let new = f.models()
+        try #require(new.defaults.loaded == nil)
+        let window = f.coordinator(new, runtime(200))
+        window.start(scheduled: false)
+        window.retry()
+        #expect(new.session.notice == .notRestored)
+        try FileManager.default.removeItem(at: loop)
+        window.retry()
+        #expect(new.session.notice == .restoredEdits)
+        #expect(new.defaults.pageSize == 9)
+    }
+
+    /// Edits made meanwhile had a backup of their own. Reverted, they must not
+    /// come back either.
+    @Test func aRestoredDraftReplacesTheBackupOfRevertedEdits() throws {
+        let f = try Fixture()
+        leaveDraft(f)
+        try f.setStore(0o755)
+        let new = f.models()
+        let window = f.coordinator(new, runtime(200))
+        window.start(scheduled: false)
+        #expect(new.defaults.addHotkey("F5") == nil)
+        #expect(!window.prepareToQuit())
+        try f.setStore(0o700)
+        window.tick()
+        #expect(try f.store.records().count == 2)
+        #expect(new.session.notice == .notRestored)
+        new.defaults.revert(.shortcuts)
+        window.retry()
+        #expect(new.session.notice == .restoredEdits)
+        #expect(try f.store.records().map { $0.draft.defaults?.schemas?.pageSize } == [9])
     }
 
     /// There is nothing to check, save or revert.

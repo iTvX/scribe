@@ -17,7 +17,7 @@ final class SettingsUpdateCoordinator {
     /// A draft nobody has touched for this long is dropped instead of restored.
     static let draftLifetime: TimeInterval = 7 * 24 * 60 * 60
     /// The age of a draft counts from here, so that one this window said it
-    /// kept stays however long the window is open.
+    /// kept is still there for 重试 however long the window stays open.
     private var openedAt = Date.distantPast
     private var timer: Timer?
     private var installObserver: NSObjectProtocol?
@@ -73,7 +73,7 @@ final class SettingsUpdateCoordinator {
                 forName: Notification.Name(SettingsInstallationBridge.completedNotification),
                 object: runtime.identifier, queue: .main
             ) { [weak self] _ in
-                Task { @MainActor in self?.retry() }
+                Task { @MainActor in self?.retrySwitch() }
             }
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
@@ -295,10 +295,27 @@ final class SettingsUpdateCoordinator {
         if !isQuitting { session.isFrozen = false }
     }
 
-    /// Also after an installation: a version that failed may work now.
+    /// 重试 in the banner: does again what the message beside it is about.
     func retry() {
+        if session.notice?.subject == .restore { restoreAgain() } else { retrySwitch() }
+    }
+
+    /// Also after an installation: a version that failed may work now.
+    private func retrySwitch() {
         failedBuild = nil
         tick()
+    }
+
+    /// The window has been in use since the draft could not be restored, and
+    /// what was edited, typed or picked here meanwhile stays.
+    private func restoreAgain() {
+        guard !isBusy, runtime.flushEditing(), !hasUnsavedEdits else { return session.say(.restoreBlocked) }
+        let recipe = session.recipe
+        let importSource = importer.source
+        load() // The configuration may be what could not be read.
+        recoverDraft()
+        if !recipe.isEmpty { session.recipe = recipe }
+        importer.source = importSource
     }
 
     func showLegacy() { runtime.showLegacy(session.legacyPIDs) }
@@ -343,7 +360,7 @@ final class SettingsUpdateCoordinator {
 
     /// Restores what a window left that quit with unsaved edits, or crashed
     /// during an update. Only for pages without unsaved edits. Returns false
-    /// if there is nothing, or if that fails.
+    /// if there is nothing, or if that fails, which 重试 does again.
     @discardableResult
     private func recoverDraft() -> Bool {
         do {
@@ -359,7 +376,9 @@ final class SettingsUpdateCoordinator {
                 runtime.quit()
                 return true
             }
+            if let recovery { try? store.remove(recovery) }
             recovery = record.token
+            session.end(.restore)
             if hasUnsavedEdits { session.say(.restoredEdits) }
             return true
         } catch {

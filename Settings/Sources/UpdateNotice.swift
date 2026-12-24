@@ -14,8 +14,8 @@ struct UpdateNotice: Equatable {
         /// Unsaved edits without a backup: until they have one, or nothing is
         /// unsaved.
         case backup
-        /// Edits of an earlier window that could not be restored: until there
-        /// are none.
+        /// Edits of an earlier window that could not be restored: until they
+        /// are, or until there are none.
         case restore
         /// Windows of a version that cannot hand over: until they are closed.
         case oldWindow
@@ -41,7 +41,8 @@ struct UpdateNotice: Equatable {
     /// Written again every second, so there is nothing to press.
     static let noBackup = Self(subject: .backup, text: "暂时无法备份未保存的修改，正在重试。关闭窗口前请先保存。")
 
-    static let notRestored = Self(subject: .restore, text: "上次没有保存的修改（如果有）暂时无法恢复，草稿仍保留。")
+    static let notRestored = Self(subject: .restore, text: "上次没有保存的修改（如果有）暂时无法恢复，草稿仍保留。", offersRetry: true)
+    static let restoreBlocked = Self(subject: .restore, text: "先保存或撤销这里的修改，结束正在进行的操作，再点「重试」恢复上次的修改。", offersRetry: true)
 
     static let oldWindow = Self(subject: .oldWindow, text: "新版设置已打开。旧窗口已保留，以免丢失其中未保存的修改。")
 
