@@ -20,8 +20,8 @@ protocol TextClient {
     /// The line and the left edge of a character of the marked text, or of
     /// the caret when nothing is marked.
     func caret(at index: Int) -> CaretFinder.Answer
-    /// Returns when the page that shows the text has got all of it, or after
-    /// a while.
+    /// Returns when the page that shows the text has dealt with what it got
+    /// so far, or after a while.
     func waitForPage()
 }
 
@@ -357,17 +357,19 @@ final class InputAdapter {
     /// tells that it was: Chromium itself moves the caret as if the page had
     /// got the text. So it is asked when keys queued up, and after text with
     /// nothing marked before it, such as punctuation. Not after every word:
-    /// the page has mostly got its beginning in time, which is enough.
+    /// the page has mostly got what was marked first, which is enough if that
+    /// is the input itself.
     private func passOn(to client: TextClient) {
         caret.clientGetsKey()
         guard let commit = lastCommit else { return }
         lastCommit = nil
-        guard engine(client.bundleIdentifier) != .other else { return }
+        let defers = defersCommits(in: client)
+        guard defers || engine(client.bundleIdentifier) != .other else { return }
         let start = uptime()
         // Hardly anybody types that fast.
         let isQueued = start - commit.time < 2 * Self.pageDelay
         // A page is hardly ever busy for longer.
-        let isAtRisk = commit.direct.map { start - $0 < 1 } ?? false && defersCommits(in: client)
+        let isAtRisk = defers && commit.direct.map { start - $0 < 1 } ?? false
         guard isQueued || isAtRisk else { return }
         guard start >= pageRestsUntil else {
             if isQueued {

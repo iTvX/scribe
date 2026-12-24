@@ -95,6 +95,9 @@ import Testing
     @Test func punctuationCountsForASecond() {
         #expect(type([.comma, .enter], every: 1, in: adapter()) == ["wait"])
         #expect(type([.comma, .enter], every: 1.01, in: adapter()).isEmpty)
+        // A word does not make it last longer, and the next mark counts anew.
+        #expect(type([.comma, .letter, .space, .enter], every: 0.4, in: adapter()).isEmpty)
+        #expect(type([.comma, .comma, .enter], every: 0.6, in: adapter()) == ["wait"])
     }
 
     /// The question for the caret can take that long, before the punctuation
@@ -122,8 +125,33 @@ import Testing
         log.onWait = nil
         #expect(type([.comma, .enter], every: 0.1, in: adapter).isEmpty)
         #expect(type([.comma, .enter], every: 0.004, in: adapter) == ["insert ，", "pause 32"])
-        clock.time += 60
+        clock.time += 58
+        #expect(type([.comma, .enter], every: 0.1, in: adapter).isEmpty)
+        clock.time += 2
         #expect(type([.comma, .enter], every: 0.1, in: adapter) == ["wait"])
+    }
+
+    /// Only busy: it is asked the next time as well.
+    @Test func aPageThatAnswersLateIsAskedAgain() {
+        let adapter = adapter()
+        log.onWait = { clock.time += 0.45 }
+        for _ in 0..<2 {
+            #expect(type([.comma, .enter], every: 0.1, in: adapter) == ["wait", "pause 16", "wait"])
+        }
+    }
+
+    /// InputMethodKit can bring the key while the client gets the text.
+    @Test func aKeyDuringTheInsertionWaits() {
+        let adapter = adapter()
+        _ = type([.comma], every: 0.1, in: adapter)
+        log.onInsert = {
+            log.onInsert = nil
+            _ = adapter.handle(Key.enter.input, client: log)
+        }
+        log.calls.removeAll()
+        keyEndTimer.fire()
+        #expect(log.calls == ["insert ，", "wait", "pause 16", "wait"])
+        #expect(type([.enter], every: 0.1, in: adapter).isEmpty)
     }
 
     /// As when they queued up while the app was busy.
@@ -173,7 +201,8 @@ import Testing
     }
 
     @Test func theAppOptionWins() {
-        for (engine, isOn, calls) in [(ClientEngine.chromiumApp, false, []), (.chromiumBrowser, true, ["wait"])] {
+        // The last is an app that Scribe does not look into.
+        for (engine, isOn, calls) in [(ClientEngine.chromiumApp, false, []), (.chromiumBrowser, true, ["wait"]), (.other, true, ["wait"])] {
             let adapter = adapter(for: engine)
             adapter.configuration.appOptions = AppOptions(byBundleID: [log.bundleIdentifier: ["defer_direct_commit": isOn]])
             #expect(type([.comma, .enter], every: 0.1, in: adapter) == calls)
