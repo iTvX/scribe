@@ -18,15 +18,25 @@ import Testing
 
     private let caret = NSRect(x: 200, y: 500, width: 1, height: 18)
 
-    @Test func preparingTheWindowKeepsItHiddenAndNonactivating() {
+    @Test func preparingTheWindowKeepsItHiddenAndNonactivating() throws {
         let view = DrawingView()
         let panel = CandidatePanel(panelView: view)
         panel.prepare()
+        let window = try #require(view.window)
         #expect(!panel.isVisible)
-        #expect(view.window?.isVisible == false)
-        #expect(view.window?.canBecomeKey == false)
-        #expect(view.window?.animationBehavior == NSWindow.AnimationBehavior.none)
+        #expect(!window.isVisible)
+        #expect(window.animationBehavior == .none)
         #expect(view.drawnText.isEmpty)
+
+        // The keyboard stays with the app being typed in.
+        #expect(!window.canBecomeKey)
+        #expect(!window.canBecomeMain)
+        #expect(window.styleMask.contains(.nonactivatingPanel))
+        // In front of every other window, in every space and over full-screen
+        // apps, although Scribe is never the active app.
+        #expect(window.level.rawValue == Int(CGShieldingWindowLevel()))
+        #expect(window.collectionBehavior == [.canJoinAllSpaces, .fullScreenAuxiliary])
+        #expect(!window.hidesOnDeactivate)
     }
 
     @Test(arguments: [false, true]) func firstCandidatesAreDrawnBeforeShowReturns(vertical: Bool) {
