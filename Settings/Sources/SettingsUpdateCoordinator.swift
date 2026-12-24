@@ -375,13 +375,12 @@ final class SettingsUpdateCoordinator {
                 return false
             }
             var draft = record.draft
-            if filesMayHaveChanged {
-                // A page of default.custom.yaml still compares its own keys
-                // with what its edits began from.
-                if draft.defaults?.hasBases == true {
-                    draft.defaults?.original = defaults.loaded?.customText
-                }
-                draft.looks?.original = looks.settings?.customText
+            if filesMayHaveChanged, draft.defaults?.hasBases == true {
+                // Each page of default.custom.yaml still compares its own keys
+                // with what its edits began from. 外观 compares only the whole
+                // file, so its edits are refused after a save here: they could
+                // undo it.
+                draft.defaults?.original = defaults.loaded?.customText
             }
             try restore(draft)
             // Claimed before anybody can edit it, so a second launch cannot

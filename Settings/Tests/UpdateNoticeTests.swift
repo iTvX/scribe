@@ -305,11 +305,36 @@ struct UpdateNoticeTests {
         window.retry()
         #expect(new.session.notice == .restoredEdits)
         new.defaults.save(.schemas)
+        #expect(!new.defaults.hasEdits(.schemas))
+        // 外观 only compares the whole file, and undoes nothing saved here.
         new.looks.save()
-        #expect(!new.defaults.hasEdits(.schemas) && !new.looks.hasEdits)
+        #expect(new.looks.hasEdits && new.looks.status?.isError == true)
         let saved = f.models()
         #expect(saved.defaults.pageSize == 9 && saved.defaults.hotkeys.last == "F5")
-        #expect(saved.looks.row("appearance/status_message").value == "short" && saved.looks.row("appearance/corner_radius").value == "9")
+        #expect(saved.looks.row("appearance/corner_radius").value == "9")
+    }
+
+    /// Two edits of a theme that sets both values are one entry, its copy.
+    @Test func aRestoredDraftDoesNotUndoWhatWasSavedHereFirst() throws {
+        let f = try Fixture()
+        try Data(contentsOf: LooksFixture.repository.appending(path: "Tests/Fixtures/config/max-sample/scribe.custom.yaml"))
+            .write(to: f.user.appending(path: "scribe.custom.yaml"))
+        try Data(contentsOf: LooksFixture.repository.appending(path: "SharedSupport/squirrel.yaml"))
+            .write(to: #require(f.directories.shared).appending(path: "squirrel.yaml"))
+        leaveDraft(f) { $0.looks.set("appearance/font/size", "17") }
+        try f.setStore(0o500)
+        let new = f.models()
+        let window = f.coordinator(new, runtime(200))
+        window.start(scheduled: false)
+        #expect(new.session.notice == .notRestored)
+        new.looks.set("appearance/corner_radius", "9")
+        new.looks.save()
+        try f.setStore(0o700)
+        window.retry()
+        #expect(new.session.notice == .restoredEdits)
+        new.looks.save()
+        #expect(new.looks.hasEdits && new.looks.status?.isError == true)
+        #expect(f.models().looks.row("appearance/corner_radius").value == "9")
     }
 
     /// There is nothing to check, save or revert.
