@@ -1,5 +1,7 @@
 name: CI
 
+# A release waits until every job here has passed on main with its commit
+# (Scripts/wait-for-ci.sh), so a job that skips itself there blocks releases.
 on:
   push:
     branches:

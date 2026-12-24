@@ -32,17 +32,28 @@ import Testing
 }
 
 final class AuditTextInput: NSObject, IMKTextInput {
+    /// What InputMethodKit answers when nothing is marked.
+    var marked = NSRange(location: NSNotFound, length: NSNotFound)
+    var selected = NSRange(location: 0, length: 0)
+    var caretAttributes: [AnyHashable: Any] = [:]
+    var caretDelay: TimeInterval = 0
+    var askedPoint: NSPoint?
+
     func insertText(_ string: Any!, replacementRange: NSRange) {}
     func setMarkedText(_ string: Any!, selectionRange: NSRange, replacementRange: NSRange) {}
-    func selectedRange() -> NSRange { NSRange(location: 0, length: 0) }
-    func markedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
+    func selectedRange() -> NSRange { selected }
+    func markedRange() -> NSRange { marked }
     func attributedSubstring(from range: NSRange) -> NSAttributedString! { nil }
     func length() -> Int { 0 }
     func characterIndex(for point: NSPoint, tracking mappingMode: IMKLocationToOffsetMappingMode,
-                        inMarkedRange: UnsafeMutablePointer<ObjCBool>!) -> Int { 0 }
+                        inMarkedRange: UnsafeMutablePointer<ObjCBool>!) -> Int {
+        askedPoint = point
+        return 0
+    }
     func attributes(forCharacterIndex index: Int, lineHeightRectangle lineRect: UnsafeMutablePointer<NSRect>!) -> [AnyHashable: Any]! {
-        lineRect?.pointee = .zero
-        return [:]
+        Thread.sleep(forTimeInterval: caretDelay)
+        lineRect?.pointee = NSRect(x: index, y: 0, width: 1, height: 12)
+        return caretAttributes
     }
     func validAttributesForMarkedText() -> [Any]! { [] }
     func overrideKeyboard(withKeyboardNamed keyboardUniqueName: String!) {}

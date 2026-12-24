@@ -241,6 +241,35 @@ struct RimeDirectoryImporterTests {
         #expect(try snapshot(of: fake.destination) == before)
     }
 
+    /// By then the user's directory is out of the way already, under the name
+    /// of a backup.
+    @Test func putsTheOldDirectoryBackWhenTheNewOneCannotBeMovedIn() throws {
+        let fake = try FakeRimeDirectory()
+        defer { fake.remove() }
+        try FileManager.default.createDirectory(at: fake.destination, withIntermediateDirectories: false)
+        try Data("var: {}\n".utf8).write(to: fake.destination.appending(path: "user.yaml"))
+        let before = try snapshot(of: fake.destination)
+
+        // The importer asks for an ID once it has copied everything. From then
+        // on files can still be added to the copy, but it cannot be moved.
+        let root = fake.root
+        @Sendable func setAppendOnly(_ appendOnly: Bool) {
+            for name in (try? names(in: root)) ?? [] where name.hasPrefix(".Scribe.importing-") {
+                try? FileManager.default.setAttributes([.appendOnly: appendOnly], ofItemAtPath: root.appending(path: name).path(percentEncoded: false))
+            }
+        }
+        defer { setAppendOnly(false) }
+        #expect(throws: (any Error).self) {
+            try RimeDirectoryImporter(source: fake.source, destination: fake.destination).run(makeInstallationID: {
+                setAppendOnly(true)
+                return "fixture"
+            })
+        }
+
+        #expect(try snapshot(of: fake.destination) == before)
+        #expect(try names(in: fake.root).filter { !$0.hasPrefix(".") } == ["Rime", "Scribe"])
+    }
+
     // MARK: - Errors
 
     @Test func rejectsMissingSource() throws {

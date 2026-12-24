@@ -46,9 +46,39 @@ extension IMKTextClient: TextClient {
         )
     }
 
-    func caretRect() -> NSRect {
+    /// InputMethodKit gives no range when nothing is marked, and also when the
+    /// app has not answered for 2 seconds, which says nothing about its text.
+    var hasMarkedText: Bool {
+        let start = ProcessInfo.processInfo.systemUptime
+        let range = client.markedRange()
+        return range.location != NSNotFound || range.length != NSNotFound
+            || ProcessInfo.processInfo.systemUptime - start > 1
+    }
+
+    var hasSelection: Bool {
+        let range = client.selectedRange()
+        return range.location != NSNotFound && range.length > 0
+    }
+
+    func caret(at index: Int) -> CaretFinder.Answer {
         var rect = NSRect.zero
-        _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
-        return rect
+        let attributes = client.attributes(forCharacterIndex: index, lineHeightRectangle: &rect)
+        // The client's own height; in the rectangle InputMethodKit replaces 0.
+        let height = attributes?["IMKLineHeight"] as? NSNumber
+        return CaretFinder.Answer(rect: rect, hasHeight: height?.doubleValue != 0)
+    }
+
+    /// Only the page itself knows which character is at a point, so Chromium
+    /// asks it, and waits up to 1.5 seconds for the answer. The point is in
+    /// the field, since a <webview> is another page than the one around it.
+    func waitForPage() {
+        let start = ProcessInfo.processInfo.systemUptime
+        let caret = caret(at: 0).rect
+        // Chromium 150 may have asked the page for that already.
+        guard ProcessInfo.processInfo.systemUptime - start < 1 else { return }
+        var isMarked = ObjCBool(false)
+        _ = client.characterIndex(
+            for: NSPoint(x: caret.midX, y: caret.midY), tracking: kIMKNearestBoundaryMode, inMarkedRange: &isMarked
+        )
     }
 }

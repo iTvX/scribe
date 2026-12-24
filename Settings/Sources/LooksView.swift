@@ -18,6 +18,7 @@ struct LooksView: View {
     /// until one is chosen.
     @State private var chosenMode: Bool?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isDark = Binding(get: { chosenMode ?? (colorScheme == .dark) }, set: { chosenMode = $0 })
@@ -41,7 +42,9 @@ struct LooksView: View {
                         .onHover { isPointerOverSettings = $0 }
                         .onChange(of: focus.turn) {
                             guard let path = focus.path else { return }
-                            withAnimation { scroll.scrollTo(path, anchor: focus.isOpening ? nil : .center) }
+                            withAnimation(reduceMotion ? nil : .default) {
+                                scroll.scrollTo(path, anchor: focus.isOpening ? nil : .center)
+                            }
                         }
                     }
                 }

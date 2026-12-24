@@ -4,7 +4,8 @@ import ScribeCore
 /// A stand-in for librime with the dictionary of the scribe_test schema in
 /// Tests/Fixtures/rime. It follows Rime's basic editing behavior: letters
 /// compose, space or a digit selects, Return commits the raw input,
-/// BackSpace and Escape edit, Page_Up and Page_Down page.
+/// BackSpace and Escape edit, Page_Up and Page_Down page, a capital letter
+/// commits and goes to the application.
 @MainActor
 public final class FakeRimeEngine: RimeEngine {
     /// Spelling, with syllables separated by spaces, to candidates in order.
@@ -18,6 +19,9 @@ public final class FakeRimeEngine: RimeEngine {
     ]
 
     public var isInMaintenance = false
+    /// What a key commits at once while nothing is composed, as Rime does for
+    /// punctuation. The test schema has none.
+    public var punctuation: [Int32: String] = [:]
     public let pageSize: Int
 
     private let dictionary: [(String, [String])]
@@ -98,7 +102,10 @@ public final class FakeRimeEngine: RimeEngine {
             state.highlighted = 0
             return true
         }
-        guard !state.input.isEmpty else { return false }
+        guard !state.input.isEmpty else {
+            state.commit = punctuation[keycode]
+            return state.commit != nil
+        }
 
         let page = currentPage(state)
         switch keycode {
@@ -131,6 +138,9 @@ public final class FakeRimeEngine: RimeEngine {
             if index < page.count {
                 commit(page[index], &state)
             }
+        case 0x41...0x5a:
+            commit(page.isEmpty ? state.input : page[state.highlighted], &state)
+            return false
         default:
             break
         }

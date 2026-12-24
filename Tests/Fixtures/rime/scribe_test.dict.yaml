@@ -1,4 +1,5 @@
 # Dictionary for the scribe_test schema. Weights fix the candidate order.
+# 𠮷 takes two UTF-16 units, unlike the others.
 ---
 name: scribe_test
 version: "1"
@@ -18,3 +19,4 @@ sort: by_weight
 中	zhong	500
 书	shu	500
 中书	zhong shu	1000
+𠮷	ji	100

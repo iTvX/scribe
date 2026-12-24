@@ -61,7 +61,7 @@ enum ReplayCommand {
         }
 
         // As the package tests do, so chords and !tick play here too.
-        let chordTimer = ManualChordTimer()
+        let chordTimer = ManualTimer()
         let session = InputSession(engine: engine, chordTimer: chordTimer)
         defer { session.close() }
         let failures = ReplayRunner.run(script, in: session, chordTimer: chordTimer)

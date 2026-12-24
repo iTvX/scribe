@@ -29,6 +29,7 @@
 ### 触发方式
 
 - 推送 `v*` 标签发布：GitHub Release（附 `.pkg`，说明来自 `CHANGELOG.md` 对应的一节，加上安装包的 SHA-256）和 appcast。标签必须是 `vX.Y.Z` 或 `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N`，版本号必须等于 `project.yml` 的 `MARKETING_VERSION`，标签指向的提交必须在 main 上，`CHANGELOG.md` 必须有这一节。
+- 标签指向的提交必须在 main 上通过了 CI（`ci.yml`），而且没有跳过任何任务。发布流程自己只跑各个包的测试；app、服务和中书设置的测试、雾凇拼音回放只在 CI 里跑，0.3.0 及更早不等它们的结果。现在 `release.yml` 的 `ci` 任务和 `build` 同时开始，用只读 token 等这个提交的 CI（`Scripts/wait-for-ci.sh`），`publish` 要两个都成功。只看推送到 main 的那次 CI，不看 PR 的：PR 测的是合并之前的另一个提交。只验证的运行不等。
 - 手动运行 `release.yml` 默认只验证（`validate_only`）：完整地签名、公证、验证，生成 appcast，但什么都不发布。只有关掉 `validate_only` 且 ref 是 `v*` 标签时才发布。推送到 main 不再触发发布流程。
 - 签名和公证在自托管 runner 上做；发布（创建 Release、上传 appcast）在 GitHub 托管的机器上做，只有这一步拿到能写仓库的 token。自托管 runner 永远只有只读 token。
 
@@ -76,7 +77,7 @@
 
 ## 测试
 
-- `Tools/scribe-release` 的测试覆盖标签格式、更新记录提取、密钥、签名块拆分（与 Sparkle 的 `SPUExtractAppcastContent` 一致）、appcast 生成与合并、降级检查，以及用临时密钥签名后的完整验证往返。
+- `Tools/scribe-release` 的测试覆盖标签格式、更新记录提取、密钥、签名块拆分（与 Sparkle 的 `SPUExtractAppcastContent` 一致）、appcast 生成与合并、降级检查，用临时密钥签名后的完整验证往返，以及等 CI 的脚本（用一个假的 `gh`）。
 - `App/Tests/UpdateConfigurationTests.swift` 测更新器什么时候启用；`InputMenuTests` 测「检查更新…」只在启用时出现。
 - CI 每次都用临时密钥打包，`check-release.sh --expect-feed` 检查 Sparkle 已嵌入、XPC 服务已删除、`Info.plist` 的更新设置，再用 `make-appcast.sh` 扩展 `Tests/Fixtures/appcast/published.xml`（一个签过名的两条目 appcast），走一遍 `sign_update` 签名和独立验证。
 - 发布前按 `docs/manual-checklist.md` 的「更新」一节检查。

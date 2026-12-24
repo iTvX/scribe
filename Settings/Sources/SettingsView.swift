@@ -31,10 +31,10 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let message = session.updateMessage {
+            if let notice = session.notice {
                 HStack(spacing: 12) {
-                    Label(message, systemImage: "info.circle").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                    if session.canRetryUpdate { Button("重试", action: updates.retry) }
+                    Label(notice.text, systemImage: "info.circle").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                    if notice.offersRetry { Button("重试", action: updates.retry) }
                     if !session.legacyPIDs.isEmpty { Button("查看旧窗口", action: updates.showLegacy) }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 12).background(SettingsStyle.card)
@@ -42,6 +42,8 @@ struct SettingsView: View {
             }
             content.disabled(session.isFrozen)
         }
+        // A message goes by itself, and the page must not jump when it does.
+        .animation(.easeOut(duration: 0.15), value: session.notice == nil)
         .frame(minWidth: 850, minHeight: 620)
     }
 

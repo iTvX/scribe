@@ -7,10 +7,9 @@ struct WindowSection: View {
     var model: LooksModel
 
     var body: some View {
-        let fields = Self.fields.filter(applies)
         SettingsCard(title: "排列与显示", spacing: 0) {
-            LockHint(model: model, fields: fields)
-            ForEach(fields) { field in
+            LockHint(model: model, fields: Self.fields)
+            ForEach(Self.fields) { field in
                 if field.kind == .choice {
                     ChoiceRow(model: model, field: field, row: model.row(field.path))
                 } else {
@@ -20,17 +19,12 @@ struct WindowSection: View {
         }
     }
 
-    /// 记住候选窗大小 does something only for vertical text. An unsaved change
-    /// of it shows all the same, or nothing would say what there is to save.
-    private func applies(_ field: LooksField) -> Bool {
-        guard field.path == "appearance/memorize_size", !model.row(field.path).isEdited else { return true }
-        let orientation = model.row("appearance/orientation")
-        return orientation.value == "vertical" || orientation.darkValue == "vertical"
-    }
-
     private func hint(for field: LooksField) -> String? {
-        guard field.path == "appearance/translucency", let appearance = model.preview else { return nil }
-        return Self.translucencyHint(appearance)
+        switch field.path {
+        case "appearance/translucency": model.preview.flatMap(Self.translucencyHint)
+        case "appearance/memorize_size": "靠近屏幕边缘时，候选窗在输入一个词的过程中不来回移动"
+        default: nil
+        }
     }
 
     /// When 半透明 is on and an opaque background hides that it is.

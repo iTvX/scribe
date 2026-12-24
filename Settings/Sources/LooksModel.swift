@@ -11,7 +11,7 @@ import ScribeConfig
 @MainActor @Observable
 final class LooksModel {
     let directories: SettingsDirectories
-    /// Nil until loaded, or when loading failed.
+    /// Nil until loaded, or when loading failed and there were no edits to keep.
     private(set) var settings: AppearanceSettings?
     private(set) var loadError: String?
     /// Why changes cannot be saved, or nil.
@@ -142,9 +142,13 @@ final class LooksModel {
     /// it was an error that reading again settles.
     func reload(activeSchema: String?, schemaName: String?) {
         let said = status.flatMap { $0.isError ? nil : $0 }
-        let (draft, open) = (draft(), openFields)
+        let (draft, open, before) = (draft(), openFields, settings)
         load(activeSchema: activeSchema, schemaName: schemaName)
-        if let draft { try? restore(draft) }
+        if let draft {
+            // Edits that stay are edits only beside what they began from.
+            if settings == nil { settings = before }
+            try? restore(draft)
+        }
         openFields.formUnion(open)
         refresh()
         if !hasEdits { status = said }

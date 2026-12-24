@@ -78,7 +78,7 @@ import Testing
 
     /// librime's chord_composer drops a chord when it sees any other key.
     @Test func aChordInProgressIsNotBrokenOff() {
-        let timer = ManualChordTimer()
+        let timer = ManualTimer()
         let session = InputSession(engine: engine, chordTimer: timer)
         session.setOption("_chord_typing", true)
         _ = session.handle(KeyEvent(0x73))
@@ -257,7 +257,7 @@ import Testing
 
     /// Some text views accept text only after marked text, as Alacritty does.
     @Test func forcedMarkedTextPrecedesADirectCommit() throws {
-        let chordTimer = ManualChordTimer()
+        let chordTimer = ManualTimer()
         let session = InputSession(engine: engine, chordTimer: chordTimer)
         session.setClientApp(InputSession.ClientApp(
             bundleID: "org.alacritty",

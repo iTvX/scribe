@@ -71,8 +71,11 @@ grep -qF "install-location=\"/Library/Input Methods\"" "${component}/PackageInfo
   fail "package does not install into /Library/Input Methods"
 for script in preinstall postinstall; do
   [[ -x "${component}/Scripts/${script}" ]] || fail "package has no ${script} script"
+  # Otherwise the installer is the first to parse them, and postinstall only
+  # once the app is in place.
+  /bin/bash -n "${component}/Scripts/${script}" || fail "${script} is not a valid shell script"
 done
-pass "installs into /Library/Input Methods with preinstall and postinstall"
+pass "installs into /Library/Input Methods with preinstall and postinstall, which parse"
 
 APP="${component}/Payload/Scribe.app"
 [[ -d "${APP}" ]] || fail "package has no Scribe.app"

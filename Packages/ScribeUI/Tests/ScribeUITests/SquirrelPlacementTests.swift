@@ -56,6 +56,13 @@ import Testing
     /// and sizes should agree to rounding error.
     static let tolerance: CGFloat = 0.001
 
+    /// The steps where Scribe differs on purpose, and the frame it wants
+    /// instead: with memorize_size, a window that went above the caret stays
+    /// there when the list gets short again. See ADR 0007.
+    static let scribesOwnFrames: [String: [Int: [Double]]] = [
+        "memorize-horizontal-lower": [3: [720, 223, 48.24, 59]],
+    ]
+
     @Test(arguments: inputs.cases.map(\.name))
     func placesLikeSquirrel(_ name: String) throws {
         let input = try #require(Self.inputs.cases.first { $0.name == name })
@@ -87,8 +94,11 @@ import Testing
             let viewSize = panel.view.frame.size
             let rotation = panel.contentView?.boundsRotation ?? 0
             let actual = [frame.minX, frame.minY, frame.width, frame.height]
-            let close = zip(actual, squirrel.frame).allSatisfy { abs($0 - $1) <= Self.tolerance }
-            #expect(close, "step \(index): frame \(actual) instead of Squirrel's \(squirrel.frame)")
+            let ownFrame = Self.scribesOwnFrames[name]?[index]
+            #expect(ownFrame != squirrel.frame, "step \(index) no longer differs from Squirrel; drop the exception")
+            let wanted = ownFrame ?? squirrel.frame
+            let close = zip(actual, wanted).allSatisfy { abs($0 - $1) <= Self.tolerance }
+            #expect(close, "step \(index): frame \(actual) instead of \(ownFrame == nil ? "Squirrel's" : "Scribe's own") \(wanted)")
             let viewClose = abs(viewSize.width - squirrel.view[0]) <= Self.tolerance && abs(viewSize.height - squirrel.view[1]) <= Self.tolerance
             #expect(viewClose, "step \(index): view \(viewSize) instead of Squirrel's \(squirrel.view)")
             #expect(abs(Double(rotation) - squirrel.rotation) <= Self.tolerance, "step \(index): rotation \(rotation) instead of Squirrel's \(squirrel.rotation)")

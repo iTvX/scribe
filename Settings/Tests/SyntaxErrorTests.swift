@@ -13,9 +13,7 @@ import Testing
         try FileManager.default.createDirectory(at: user, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: repo.appending(path: "Tests/Fixtures/rime"), to: shared)
         try Data(contentsOf: repo.appending(path: "SharedSupport/scribe.yaml")).write(to: shared.appending(path: "scribe.yaml"))
-        let suite = "scribe.syntax.tests.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suite))
-        defer { preferences.removePersistentDomain(forName: suite) }
+        let preferences = try testPreferences(in: root)
         preferences.set(user.path, forKey: "ScribeUserDirectory")
         preferences.set(shared.path, forKey: "ScribeSharedDirectory")
         let directories = SettingsDirectories(defaults: preferences)

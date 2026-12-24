@@ -374,7 +374,7 @@ public enum ReplayRunner {
 
     /// `chordTimer` is the one the session was created with, so that `!tick`
     /// can fire it.
-    public static func run(_ script: ReplayScript, in session: InputSession, chordTimer: ManualChordTimer? = nil) -> [Failure] {
+    public static func run(_ script: ReplayScript, in session: InputSession, chordTimer: ManualTimer? = nil) -> [Failure] {
         var marked = MarkedText.empty
         var candidates: CandidateSnapshot?
         var failures: [Failure] = []
@@ -503,7 +503,7 @@ public enum ReplayRunner {
         _ action: ReplayScript.Action,
         step: ReplayScript.Step,
         session: InputSession,
-        chordTimer: ManualChordTimer?
+        chordTimer: ManualTimer?
     ) -> [SessionAction] {
         switch action {
         case .commitComposition:

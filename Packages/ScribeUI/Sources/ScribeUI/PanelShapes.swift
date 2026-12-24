@@ -39,6 +39,8 @@ struct PanelShapes {
     var highlightedPreedit: CGPath?
     var pageUp: CGPath?
     var pageDown: CGPath?
+    /// For finding the candidate under the mouse.
+    var cells: CandidateCells
 
     /// The shapes for a view of `size`, mirroring Squirrel's
     /// `SquirrelView.draw(_:)`.
@@ -54,6 +56,7 @@ struct PanelShapes {
         var containingRect = CGRect(origin: .zero, size: size)
         containingRect.size.width -= metrics.pagingOffset
         backgroundRect = containingRect
+        cells = CandidateCells(text, linear: metrics.linear, width: backgroundRect.width - inset.width * 2)
 
         preeditRect = .zero
         if text.hasPreedit {

@@ -76,6 +76,23 @@ import Testing
         #expect(size == "24" && defaults.pageSize == 9)
     }
 
+    /// A file that is still being written can have no list there, or none
+    /// yet. The page shows no schemas then, which is no edit: 保存 leaves the
+    /// key alone, and the schemas are shown once the file has them.
+    @Test(arguments: ["", " luna_pinyin", " {schema: luna_pinyin}", " []"])
+    func aMissingSchemaListIsNoEdit(_ list: String) throws {
+        try write("patch:\n  schema_list:\(list)\n", to: "default.custom.yaml")
+        activate()
+        #expect(defaults.schemaItems.isEmpty && !defaults.hasEdits(.schemas))
+        defaults.pageSize = 9
+        defaults.save(.schemas)
+        #expect(defaults.statuses[.schemas]?.isError == false)
+        #expect(try fixture.text("default.custom.yaml") == "patch:\n  schema_list:\(list)\n  menu/page_size: 9\n")
+        try write("patch:\n  schema_list:\n    - schema: luna_pinyin\n", to: "default.custom.yaml")
+        activate()
+        #expect(defaults.schemaItems.map(\.schemaID) == ["luna_pinyin"] && !defaults.hasEdits(.schemas))
+    }
+
     @Test func theLastSaveIsStillSaidAndRowsStayTheSame() throws {
         looks.setField("appearance/font/size", text: "30")
         looks.save()

@@ -19,7 +19,7 @@
 | `show_notifications_when` | 完成 | App `SessionConfigurationTests`、`InputAdapterTests.statusFollowsTheConfiguration`；回放 `status`（`@notifications`） | |
 | `status_icon/show` | 完成 | Config `ScribeSettingsTests.statusIconAndBundleIDReport`；Core `InputSessionTests.theModeIndicatorUsesTheSchemasShortLabel`；App `InputAdapterTests.theModeIndicatorFollowsASCIIMode` | 菜单栏图标本身手动 M1–M4 |
 | `unsafe/report_bundleid` | 完成 | Config `ScribeSettingsTests.statusIconAndBundleIDReport`；Core `InputSessionTests.theBundleIDIsReportedWhenAllowed`；RimeKit `propertiesRoundTrip` | |
-| `app_options`（默认表每个应用一个行为测试） | 完成 | App `AppOptionsTableTests`（默认表 20 个应用各一个测试，读 SharedSupport/squirrel.yaml，逐项检查 `ascii_mode`、`no_inline`、`inline`、`vim_mode`、`force_marked_text_for_direct_commit`）；回放 `app-options`、`app-option-inline` | 表里多一个应用或一个选项而没有对应的检查，测试就会失败。手动 A1–A23 |
+| `app_options`（默认表每个应用一个行为测试） | 完成 | App `AppOptionsTableTests`（默认表 20 个应用各一个测试，读 SharedSupport/squirrel.yaml，逐项检查 `ascii_mode`、`no_inline`、`inline`、`vim_mode`、`force_marked_text_for_direct_commit`）；回放 `app-options`、`app-option-inline` | 表里多一个应用或一个选项而没有对应的检查，测试就会失败。手动 A1–A23。中书另有 `defer_direct_commit`（决定 0008） |
 
 ## 选项和属性
 
@@ -32,7 +32,7 @@
 | `vim_mode` | 完成 | 回放 `vim-mode`、`vim-mode-off` | 手动 A10 |
 | `_chord_typing` | 完成 | 回放 `chord-typing`；App `InputAdapterTests.chordReleasesReachTheLastClient` | 回放只跑假引擎：测试方案没有并击，前端的计时和释放都覆盖了 |
 | `_linear` / `_vertical` | 完成 | 回放 `layout-options`；App `SessionConfigurationTests` | 和鼠须管一样每次按键前写入 |
-| `force_marked_text_for_direct_commit` | 完成 | Core `InputSessionTests.forcedMarkedTextPrecedesADirectCommit`、`committingAfterMarkedTextNeedsNoForcing` | 手动 A6 |
+| `force_marked_text_for_direct_commit` | 完成 | Core `InputSessionTests.forcedMarkedTextPrecedesADirectCommit`、`committingAfterMarkedTextNeedsNoForcing`；App `DirectCommitTests` | 手动 A6。有意不同：在自带 Chromium 的应用里，标点等按键结束再上屏（决定 0008），手动 V5–V9 |
 | `client_app` | 完成 | Core `InputSessionTests.theBundleIDIsReportedWhenAllowed`、`appOptionsAreSetWhenTheSessionStarts`；RimeKit `propertiesRoundTrip` | |
 | `_comment_highlight` / `_comment_warning` | 完成 | Core `ReservedPropertyTests`；回放 `reserved-properties`；UI `CandidatePanelTests.commentMarksFromTheSnapshotReachTheDrawing`、`PanelTextTests.accentAndWarningColourUnhighlightedComments` | |
 | `_refresh_ui` | 完成 | 回放 `reserved-properties`；App `InputAdapterTests.aPluginsRefreshRedrawsTheWindow` | |
@@ -45,10 +45,10 @@
 | Caps Lock（最先发送，激活时读硬件状态） | 完成 | Core `MacKeyTranslatorTests.capsLockGoesFirst`、`capsLockCarriesThePreviousLockState`；App `InputAdapterTests.capsLockStateIsSeededOnActivation`；回放 `caps-lock` | 读硬件状态的一行代码手动 B8 |
 | Cmd 组合键直通 | 完成 | Core `MacKeyTranslatorTests.commandShortcutsAreNotTranslated`；App `InputAdapterTests.commandShortcutsNeverReachRime` | 手动 B9、V4、O2 |
 | 远程桌面的修饰键 | 完成 | Core `MacKeyTranslatorTests.modifierKeyIsInferredWithoutAKeyCode` | |
-| 鼠标：点击、悬停、点输入码、翻页箭头 | 完成 | UI `CandidatePanelTests`（`clickingACandidateSelectsIt`、`releasingOnAnotherCandidateSelectsNothing`、`hoveringHighlightsOnlyInTheWindow`、`pagingArrowsPage`、`clickingThePreeditMovesTheCaretOneStep`）；App `InputAdapterTests`（`clickingACandidateCommitsIt`、`clickingThePreeditMovesTheCaret`、`requestsGoToTheClientShownLast`） | |
+| 鼠标：点击、悬停、点输入码、翻页箭头 | 完成 | UI `CandidatePanelTests`（`clickingACandidateSelectsIt`、`releasingOnAnotherCandidateSelectsNothing`、`hoveringHighlightsOnlyInTheWindow`、`pagingArrowsPage`、`clickingThePreeditMovesTheCaretOneStep`）、`PanelHitTests`；App `InputAdapterTests`（`clickingACandidateCommitsIt`、`clickingThePreeditMovesTheCaret`、`requestsGoToTheClientShownLast`） | 有意不同：候选的整个格子都能点，不只是文字；没完成的点击不改高亮，也不选（决定 0007） |
 | 滚轮和轻扫翻页（竖排时对调） | 完成 | UI `ScrollPagerTests`；App `InputAdapterTests.scrollingPagesTheCandidates` | |
 | 状态消息约 1.2 秒 | 完成 | 只有超过 10 个字的提示留得更久（决定 0007）。UI `CandidatePanelTests.statusMessagesHideByThemselves`、`longMessagesStayLonger`、`candidatesReplaceTheStatusMessage`；App `InputAdapterTests.statusIsShownNearTheCaret` | |
-| 候选窗位置 | 完成 | UI `SquirrelPlacementTests`（47 个场景、72 次显示和隐藏，和鼠须管 46962d2 的 `SquirrelPanel` 算出的窗口位置比，误差都在 0.001 点以内）、`PanelPlacementTests` | 另有手动 F1–F3 |
+| 候选窗位置 | 完成 | UI `SquirrelPlacementTests`（47 个场景、72 次显示和隐藏，和鼠须管 46962d2 的 `SquirrelPanel` 算出的窗口位置比，除了一步有意不同，误差都在 0.001 点以内）、`PanelPlacementTests`、`PanelHoldTests`；App `CaretFinderTests` | 有意不同：文字横写时，一个词没打完，窗口不来回跳；应用说不清光标在哪里时，窗口不跑到角落（决定 0007）。另有手动 F1–F5 |
 | 方案 `style` 切换 | 完成 | App `FrontendConfigTests.aSchemasStyleOverridesSquirrelYAML`（真 librime：方案的 style 盖过 squirrel.yaml，外观和会话的显示方式都跟着变）、`InputAdapterTests.theSessionsSchemaIsReported`；Core `InputSessionTests.theSchemaIsReportedOncePerSession`；Config `LibrimeConfigTests.schemaStyleThroughLibrime` | |
 | 失焦、切换输入法、脚本切走时上屏 | 完成 | 回放 `commit-composition`；App `InputAdapterTests.deactivatingNeverDropsText`、`finishingCommitsToTheLastClient`、`InputSourceInstallerTests.scribeIsCurrentInEitherMode` | 手动 B10、B11、B13 |
 | 输入法菜单 | 完成 | App `menuOffersTheMaintenanceCommandsInOrder`、`everyLanguageHasEveryString` | 手动 B12 |
@@ -92,8 +92,8 @@
 | `inline_candidate` | 完成 | 回放 `inline-candidate`、`inline-candidate-caret`、`inline-candidate-without-preedit` | 只改输入框里的标记文本（ScribeCore、IMK），候选窗不看它，鼠须管的面板也不看，所以没有渲染用例 |
 | `translucency` | 完成 | `features/translucent`、`features/mutual-exclusive`、`features/scheme-overrides`（半透明颜色叠加的效果） | 毛玻璃背景（macOS 26 起 `NSGlassEffectView`，之前 `NSVisualEffectView`，按面板轮廓遮罩）显示的是窗口后面的内容，离屏截不到，中书的快照和鼠须管的参考图里都不画；毛玻璃本身手动 G1、G2 |
 | `mutual_exclusive` | 完成 | `features/mutual-exclusive`（和 `features/translucent` 只差这一项）、`features/scheme-overrides`；UI `PanelShapesTests.mutualExclusionCutsCandidatesOutOfTheBackground` | |
-| `memorize_size` | 完成 | UI `SquirrelPlacementTests`：`memorize-vertical-lower`、`no-memorize-vertical-lower`、`memorize-vertical-upper`、`no-memorize-vertical-right-edge`、`memorize-horizontal-lower`（`placements.json`，内容变长、变短、隐藏后再显示）；UI `PanelPlacementTests.verticalPanelsKeepTheirLongestLength` | 和鼠须管自己的 `SquirrelPanel` 逐步比较窗口框和面板尺寸，包括鼠须管条件里的运算符优先级（靠右边时即使关掉也会记住）和隐藏后清零 |
-| 窗口位置（跟随光标、贴边翻转、竖排锚定、超大缩放） | 完成 | UI `SquirrelPlacementTests`（`placements.json` 的 47 个用例、72 步：中间、靠右、靠下、靠上、靠左 × 横排、竖排 × 有无预编辑 × 有无翻页条，`memorize_size` 序列，`oversized-horizontal`、`oversized-vertical`）；UI `PanelPlacementTests`；手动 F1–F3 | 对照工具在固定的 1440×900 屏幕上记下鼠须管交给 `setFrame` 的窗口框（AppKit 取整之前）、面板视图尺寸和内容视图旋转，中书的候选窗走同样的步骤，差别不超过 0.001 点。这就是「行为」一节「候选窗位置」一行在等的位置对比 |
+| `memorize_size` | 完成 | UI `SquirrelPlacementTests`：`memorize-vertical-lower`、`no-memorize-vertical-lower`、`memorize-vertical-upper`、`no-memorize-vertical-right-edge`、`memorize-horizontal-lower`（`placements.json`，内容变长、变短、隐藏后再显示）；UI `PanelPlacementTests.verticalPanelsKeepTheirLongestLength`、`PanelHoldTests` | 文字横写时也起作用，和鼠须管不同（决定 0007）。竖写时和鼠须管自己的 `SquirrelPanel` 逐步比较窗口框和面板尺寸，包括鼠须管条件里的运算符优先级（靠右边时即使关掉也会记住）和隐藏后清零 |
+| 窗口位置（跟随光标、贴边翻转、竖排锚定、超大缩放） | 完成 | UI `SquirrelPlacementTests`（`placements.json` 的 47 个用例、72 步：中间、靠右、靠下、靠上、靠左 × 横排、竖排 × 有无预编辑 × 有无翻页条，`memorize_size` 序列，`oversized-horizontal`、`oversized-vertical`）；UI `PanelPlacementTests`、`PanelHoldTests`；手动 F1–F5 | 对照工具在固定的 1440×900 屏幕上记下鼠须管交给 `setFrame` 的窗口框（AppKit 取整之前）、面板视图尺寸和内容视图旋转，中书的候选窗走同样的步骤，除了 `memorize-horizontal-lower` 的第四步有意不同，差别不超过 0.001 点。这就是「行为」一节「候选窗位置」一行在等的位置对比 |
 | `show_paging` | 完成 | `features/paging-stacked`（上下都能翻）、`paging-linear-vertical`（只能往下）、`scheme-overrides`；UI `PanelShapesTests.pagingArrowsSitInTheStrip`、`CandidatePanelTests.pagingArrowsPage`、`PanelThemeTests.pagingStripFollowsTheLabelSize` | |
 | `status_message_type` | 完成 | 回放 `status`（`@status-message long`、`short`）；App `SessionConfigurationTests`、`InputAdapterTests.statusFollowsTheConfiguration`；UI `features/status-message`、`status-message-vertical`、`CandidatePanelTests.statusMessagesHideByThemselves` | 长短在 ScribeCore 里选，候选窗只显示传来的消息（用候选文字的样式和段落样式，和鼠须管一样） |
 | `candidate_format` | 完成 | `features/format-four-per-em-space`（U+2005）、`format-without-label`、`scheme-overrides`、`presets/clean_white`（`%c %@`）、`apathy`、`dust`、`mojave_dark`、`max-sample/*`（`"%c %@ "`，ASCII 空格，和 Max 自己的文件一样）；UI `PanelTextTests.formatPlaceholdersAndLabels`；ScribeConfig `LibrimeConfigTests.literalFourPerEmSpaceInAPatch`（补丁里直接写 U+2005 字符，经鼠须管读取、转成中书格式再读回） | `%c`、`%@` 的换算在 ScribeConfig 的 `CandidateFormat` |

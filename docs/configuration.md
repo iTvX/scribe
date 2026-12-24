@@ -89,8 +89,19 @@ patch:
 | `notifications` | `show_notifications_when` | `always` / `appropriate` / `never` | 切换中西文、方案时要不要在光标旁提示 |
 | `status_icon` | `status_icon/show` | 是 / 否 | 切到中书时在菜单栏显示中西文状态 |
 | `report_bundle_id` | `unsafe/report_bundleid` | 是 / 否 | 把当前应用的 bundle ID 告诉 librime（会话属性 `client_app`），给按应用切换行为的 Lua 脚本用 |
-| `app_options/<bundle ID>/<选项>` | `app_options/<bundle ID>/<选项>` | 是 / 否 | 某个应用里会话一开始就设上的 Rime 选项，比如 `ascii_mode`、`inline`、`no_inline`、`vim_mode` |
+| `app_options/<bundle ID>/<选项>` | `app_options/<bundle ID>/<选项>` | 是 / 否 | 某个应用里会话一开始就设上的 Rime 选项，比如 `ascii_mode`、`inline`、`no_inline`、`vim_mode`。中书自己还认一个 `defer_direct_commit`，见表后 |
 | `compatibility/report_as_squirrel` | （无） | 是 / 否 | 告诉 librime 前端是 Squirrel（鼠鬚管）而不是 Scribe，给只认鼠须管的 Lua 脚本用，见 [从鼠须管迁移](migrating-from-squirrel.md) |
+
+VS Code、Cursor、Claude 这类应用里的终端只看按下的是哪个键，所以中文标点容易变成英文标点。`defer_direct_commit` 让标点（没有输入码时直接上屏的单个字符）等这个键结束以后再上屏，大约晚 0.01 秒，终端收到的就是「，」。自带 Chromium 的应用，中书会自动打开，不用设；装在外接磁盘上，或者在主目录里但不在 `~/Applications` 的，中书不去看，要自己打开。浏览器默认不开：有的网页每收到一次输入就改写内容，会多出一个标点。要在 Chrome 里用网页版的终端，或者哪个应用里标点不对，可以自己指定开还是关：
+
+```yaml
+patch:
+  app_options/com.google.Chrome:
+    inline: true
+    defer_direct_commit: true
+```
+
+`inline: true` 是 Chrome 原来就有的设置。`scribe.custom.yaml` 里写了一个应用，就只用这里写的，所以要一起写上。
 
 ### 外观（`appearance`）
 
@@ -120,7 +131,7 @@ patch:
 | `appearance/baseline_offset` | `style/base_offset` | 点 | 文字基线的偏移 |
 | `appearance/shadow_size` | `style/shadow_size` | 点 | 高亮的阴影大小 |
 | `appearance/highlight_expansion` | `style/surrounding_extra_expansion` | 点 | 其他候选背景的大小 |
-| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 记住候选窗的大小，减少跳动。只对竖写（`orientation: vertical`）起作用，所以中书设置里文字方向是「竖写」时才显示这一项 |
+| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 减少候选窗跳动，默认打开。横写时，打完一个词之前，候选窗被屏幕右边推向左边以后不再往右移（除非离光标太远），因为下方放不下移到光标上方以后也留在上方；竖写时，光标在屏幕下半边的话，候选变短了窗口也不缩短 |
 | `appearance/status_message` | `style/status_message_type` | `long` / `short` / `mix` | 中西文、方案提示用完整名字、简称，还是有简称时用简称 |
 
 主题的 `style` 和配色的 `style` 可以设上表从 `layout` 到 `highlight_expansion` 的键，对应鼠须管配色方案里同名的键（比如 `themes/<ID>/style/padding/horizontal` 对应 `preset_color_schemes/<ID>/border_width`）。

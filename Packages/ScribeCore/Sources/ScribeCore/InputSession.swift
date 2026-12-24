@@ -194,7 +194,7 @@ public final class InputSession {
     public var allowsSchemaChange: () -> Bool = { true }
 
     private let engine: any RimeEngine
-    private let chordTimer: ChordTimer?
+    private let chordTimer: OneShotTimer?
     private var session: RimeSessionID?
     private var markedText = MarkedText.empty
     private var candidates: CandidateSnapshot?
@@ -206,7 +206,7 @@ public final class InputSession {
     private var warningCommentIndices: Set<Int> = []
 
     /// Without a chord timer, chord typing is off.
-    public init(engine: any RimeEngine, chordTimer: ChordTimer? = nil) {
+    public init(engine: any RimeEngine, chordTimer: OneShotTimer? = nil) {
         self.engine = engine
         self.chordTimer = chordTimer
     }

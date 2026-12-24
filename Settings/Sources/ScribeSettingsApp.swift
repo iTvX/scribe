@@ -33,7 +33,6 @@ struct ScribeSettingsApp: App {
         session.isFrozen = Self.argument("--settings-handoff") != nil
         if let legacy = Self.argument("--legacy-settings") {
             session.legacyPIDs = legacy.split(separator: ",").compactMap { Int32($0) }
-            session.updateMessage = "新版设置已打开。旧窗口已保留，以免丢失其中未保存的修改。"
         }
         let runtime = NativeSettingsUpdateRuntime(directories: directories)
         updates = SettingsUpdateCoordinator(runtime: runtime, store: runtime.store, session: session,

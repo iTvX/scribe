@@ -53,13 +53,13 @@ import Testing
     @MainActor
     struct Client {
         let log = CallLog()
-        let chordTimer = ManualChordTimer()
+        let chordTimer = ManualTimer()
         let session: InputSession
         let adapter: InputAdapter
 
         init(_ bundleID: String, _ options: [String: Bool], inlinePreedit: Bool = true) {
             session = InputSession(engine: FakeRimeEngine(), chordTimer: chordTimer)
-            adapter = InputAdapter(session: session, candidates: log)
+            adapter = InputAdapter(testing: session, candidates: log)
             var configuration = SessionConfiguration()
             configuration.appOptions = AppOptions(byBundleID: [bundleID: options])
             configuration.presentation.inlinePreedit = inlinePreedit

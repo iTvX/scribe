@@ -46,12 +46,10 @@ enum LooksSample: String, CaseIterable, Sendable, CustomTestStringConvertible {
             try fileManager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(text.utf8).write(to: file)
         }
-        let suite = "scribe.looks.tests.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suite))
+        let preferences = try testPreferences(in: root)
         preferences.set(user.path, forKey: "ScribeUserDirectory")
         preferences.set(shared.path, forKey: "ScribeSharedDirectory")
         directories = SettingsDirectories(defaults: preferences)
-        preferences.removePersistentDomain(forName: suite)
         try #require(!directories.isLive)
     }
 

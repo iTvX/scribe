@@ -2,19 +2,11 @@ import Foundation
 import Testing
 
 @Suite final class UpdateConfigurationTests {
-    let suite = "scribe-update-test-\(UUID().uuidString)"
-    let defaults: UserDefaults
+    let temporary = TemporaryDefaults()
+    var defaults: UserDefaults { temporary.defaults }
     let feed = "https://github.com/iTvX/scribe/releases/download/appcast/appcast.xml"
     let key = Data(repeating: 7, count: 32).base64EncodedString()
     let installed = URL(filePath: "/Library/Input Methods/Scribe.app", directoryHint: .isDirectory)
-
-    init() throws {
-        defaults = try #require(UserDefaults(suiteName: suite))
-    }
-
-    deinit {
-        defaults.removePersistentDomain(forName: suite)
-    }
 
     func configuration(feed: String?? = .none, key: String?? = .none, at bundle: URL? = nil) -> UpdateConfiguration? {
         var info: [String: Any] = ["CFBundleIdentifier": "io.github.itvx.inputmethod.Scribe"]

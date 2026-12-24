@@ -45,6 +45,7 @@ enum Key {
     static let returnKey: Int32 = 0xff0d
     static let backSpace: Int32 = 0xff08
     static let escape: Int32 = 0xff1b
+    static let left: Int32 = 0xff51
     static let pageDown: Int32 = 0xff56
     static let pageUp: Int32 = 0xff55
 

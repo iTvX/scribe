@@ -30,6 +30,7 @@ protocol SettingsUpdateRuntime: AnyObject {
     func flushEditing() -> Bool
     func launch(token: UUID) async throws
     func quit()
+    func isLegacyOpen(_ pid: Int32) -> Bool
     func showLegacy(_ pids: [Int32])
 }
 
@@ -99,12 +100,16 @@ final class NativeSettingsUpdateRuntime: SettingsUpdateRuntime {
 
     func quit() { NSApp.terminate(nil) }
 
+    func isLegacyOpen(_ pid: Int32) -> Bool { legacy(pid) != nil }
+
     func showLegacy(_ pids: [Int32]) {
-        for pid in pids {
-            guard let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == identifier,
-                  app.bundleURL?.standardizedFileURL == appURL else { continue }
-            app.activate(options: [.activateAllWindows])
-        }
+        for pid in pids { legacy(pid)?.activate(options: [.activateAllWindows]) }
+    }
+
+    private func legacy(_ pid: Int32) -> NSRunningApplication? {
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated, app.bundleIdentifier == identifier,
+              app.bundleURL?.standardizedFileURL == appURL else { return nil }
+        return app
     }
 
     static func identity(_ app: NSRunningApplication) -> SettingsProcess {
