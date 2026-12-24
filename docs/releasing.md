@@ -1,6 +1,6 @@
 # 发布中书
 
-发布由 `.github/workflows/release.yml` 完成：推送 `v*` 标签就发布，手动运行只验证。为什么这样设计见 [`decisions/0011-releases-and-updates.md`](decisions/0011-releases-and-updates.md)。
+发布由 `.github/workflows/release.yml` 完成：推送 `v*` 标签就发布；手动运行只验证，而且只能对已有的 `v*` 标签做。为什么这样设计见 [`decisions/0011-releases-and-updates.md`](decisions/0011-releases-and-updates.md)。
 
 > 现状：0.1.0 于 2026-10-23 发布，0.1.1 和 0.1.2 于 2026-10-24 发布。按 Max 2026-10-24 的决定，准备好的改动直接发布，不先问他，发布后通知他（见下一节）。更新签名密钥于 2026-10-23 生成（见最后一节），`release.yml` 的 `SPARKLE_PUBLIC_KEY` 是它的公钥。
 
@@ -19,7 +19,7 @@
 1. **改版本号**：开一个 PR，把 `project.yml` 里的 `MARKETING_VERSION` 改成新版本号，比如 `0.2.0`。
 2. **写更新记录**：同一个 PR 里，在 `CHANGELOG.md` 最上面加一节 `## 0.2.0`，写给用户看（中文、Markdown）。这一节原样成为 GitHub Release 的说明，也是 Sparkle 更新窗口里显示的内容。
 3. **合并**：分支先 rebase 到最新的 main，CI 通过再合并。
-4. **手动检查**（需要时）：跑一次验证（见「只验证，不发布」），下载产物里的 `.pkg` 装到 `/Library/Input Methods`，按 [`manual-checklist.md`](manual-checklist.md) 过一遍。
+4. **手动检查**（需要时）：发正式版之前想装上试一遍，就先发一个测试版，比如 `0.2.0-beta.1`（见「测试版」），装好以后按 [`manual-checklist.md`](manual-checklist.md) 过一遍，再发正式版。
 5. **打标签并推送**（标签必须指向 main 上的提交）：
 
    ```bash
@@ -62,9 +62,15 @@
 
 ## 只验证，不发布
 
+发布用的 runner 只运行 `v*` 标签，而且标签指向的提交要在 main 上（它的关卡脚本见 [`development.md`](development.md)）。对 main 或别的分支手动运行，会在第一步之前就被拒绝。所以只能拿已经发布过的版本来验证，比如换了证书或者动过 runner 以后，看发布流程还能不能走通：
+
 ```bash
-gh workflow run release.yml --ref main
+gh workflow run release.yml --ref v0.3.1
 ```
+
+用的是那个标签里的代码和工作流，不是 main 上的。不要关掉 `validate_only`，那样会把旧版本重新发布一遍。
+
+还没有打标签的代码，没法只签名、公证而不发布。想先检查打包，用下面的本地无签名构建，CI 的 `Package` 任务也会做一遍；想要签好名的包，就发一个测试版。
 
 `validate_only` 默认为真：完整地构建、签名、公证、检查，用 `Scripts/make-appcast.sh` 生成 appcast（扩展当前公开的 appcast，第一次发布前公开地址是 404，就新建），但不创建 Release、不上传 appcast。产物 `Scribe-<版本>-<构建号>-validation` 保留 7 天，里面有 `Scribe-<版本>.pkg`、`appcast.xml` 和 `release-notes.md`。
 
