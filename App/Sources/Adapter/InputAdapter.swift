@@ -523,6 +523,7 @@ final class InputAdapter {
     }
 
     func apply(_ actions: [SessionAction], to client: TextClient, commitWaits: Bool = false) {
+        var hasCommitted = false
         for action in actions {
             switch action {
             case .commit(let text) where commitWaits:
@@ -532,10 +533,11 @@ final class InputAdapter {
                 insertWaitingCommit()
                 client.insertText(text)
                 markedLength = 0
+                hasCommitted = true
             case .setMarkedText(let marked):
                 insertWaitingCommit()
                 if markedLength == 0, !marked.text.isEmpty {
-                    caret.wordBegins(in: client, isChromium: isChromium(client))
+                    caret.wordBegins(in: client, isChromium: isChromium(client), followsCommit: hasCommitted)
                 }
                 client.setMarkedText(marked)
                 markedLength = marked.text.utf16.count

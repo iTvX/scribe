@@ -99,14 +99,68 @@ import Testing
     }
 
     /// Chromium 156 answers for an editor with EditContext with the start of
-    /// the line once the page has got the mark.
-    @Test func aLaterPlaceFurtherLeftIsNotUsed() {
-        answer(before: .init(rect: caret), after: .init(rect: caret.offsetBy(dx: -202, dy: 2)), last: .init(rect: caret.offsetBy(dx: 9, dy: 0)))
+    /// the line once the page has got the mark, and in some also at the second
+    /// letter.
+    @Test(arguments: [9, -202])
+    func aLaterPlaceFurtherLeftIsNotUsed(atTheSecondLetter: CGFloat) {
+        let start = caret.offsetBy(dx: 300, dy: 0)
+        answer(
+            before: .init(rect: start), after: .init(rect: start.offsetBy(dx: -202, dy: 2)),
+            last: .init(rect: start.offsetBy(dx: atTheSecondLetter, dy: 2)))
         let adapter = adapter(for: .chromiumApp)
         type("n", with: adapter)
         keyEndTimer.fire()
         type("i", with: adapter)
-        #expect(log.shownAt == caret)
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret", "caret 1"])
+        #expect(log.shownAt == start)
+    }
+
+    /// Some schemas commit one word with the first key of the next. The page
+    /// has not drawn it yet, and Chromium 156 can answer with the start of the
+    /// line.
+    @Test func aWordIsNotPlacedBeforeTheOneItsKeyCommitted() {
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        keyEndTimer.fire()
+        let word: [SessionAction] = [
+            .setMarkedText(MarkedText(text: "h", caret: 1, selectionStart: nil)),
+            .showCandidates(CandidateSnapshot(entries: [.init(label: "1", text: "好")])),
+        ]
+        log.caret = { [caret] _ in .init(rect: caret.offsetBy(dx: -80, dy: 2)) }
+        adapter.apply([.commit("你")] + word, to: log)
+        #expect(log.shownAt == caret.offsetBy(dx: 0, dy: 2))
+        keyEndTimer.fire()
+        #expect(log.shownAt == caret.offsetBy(dx: 0, dy: 2))
+        // The user may have gone back on the line in between.
+        adapter.apply([.commit("好"), .hideCandidates], to: log)
+        adapter.apply(word, to: log)
+        #expect(log.shownAt == caret.offsetBy(dx: -80, dy: 2))
+        // Or the word starts on the next line.
+        log.caret = { [caret] _ in .init(rect: caret.offsetBy(dx: -80, dy: -18)) }
+        adapter.apply([.commit("好")] + word, to: log)
+        #expect(log.shownAt == caret.offsetBy(dx: -80, dy: -18))
+    }
+
+    /// Scribe waits for every answer, and so does the user.
+    @Test(arguments: [ClientEngine.chromiumApp, .other], [nothing, .init(rect: NSRect(x: 100, y: 400, width: 1, height: 18))])
+    func aStuckAppIsAskedOnlyOnceForEachWord(engine: ClientEngine, answer: CaretFinder.Answer) {
+        let adapter = adapter(for: engine)
+        var time = 0.0
+        adapter.caret.now = { time }
+        log.caret = { _ in answer }
+        log.onQuestion = { time += 0.21 }
+        type("n", with: adapter)
+        keyEndTimer.fire()
+        type("ihao", with: adapter)
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret"])
+        #expect(log.shownAt == (answer == Self.nothing ? NSRect(x: 700, y: 490, width: 1, height: 20) : caret))
+        type(" n", with: adapter)
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret"])
+        // One that is only busy is asked as usual.
+        log.onQuestion = { time += 0.09 }
+        type(" n", with: adapter)
+        keyEndTimer.fire()
+        #expect(log.calls.count { $0.hasPrefix("caret") } == (engine == .other ? 3 : 4))
     }
 
     /// A field in the frame of another site gets only a part of the way to
@@ -114,8 +168,10 @@ import Testing
     /// always right.
     @Test func placesOnTwoLinesAreDecidedByTheSecondLetter() {
         let right = caret.offsetBy(dx: 83, dy: -104)
-        answer(before: .init(rect: caret), after: .init(rect: right), last: .init(rect: right.offsetBy(dx: 9, dy: 0)))
         let adapter = adapter(for: .chromiumApp)
+        type("n ", with: adapter)
+        log.calls.removeAll()
+        answer(before: .init(rect: caret), after: .init(rect: right), last: .init(rect: right.offsetBy(dx: 9, dy: 0)))
         type("n", with: adapter)
         keyEndTimer.fire()
         #expect(log.shownAt == caret)
