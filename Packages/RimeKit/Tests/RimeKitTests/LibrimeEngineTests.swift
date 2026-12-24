@@ -165,10 +165,20 @@ import Testing
         }
     }
 
-    @Test func preeditOffsetsCountUTF16() throws {
+    /// With a character chosen for part of the input, and the caret moved back
+    /// into the rest. librime counts bytes, 3 for 你 and 4 for 𠮷; clients
+    /// count UTF-16 units, 1 and 2.
+    @Test(arguments: [("nihao", "你", 1), ("jihao", "𠮷", 2)])
+    func preeditOffsetsCountUTF16(input: String, chosen: String, length: Int) throws {
         defer { engine.destroySession(session) }
-        engine.type("nihao", in: session)
-        let composition = try #require(engine.context(in: session).composition)
-        #expect(composition.cursor == composition.preedit.utf16.count)
+        engine.type(input, in: session)
+        let candidates = try #require(engine.context(in: session).menu?.candidates)
+        let index = try #require(candidates.firstIndex { $0.text == chosen })
+        #expect(engine.selectCandidate(onCurrentPage: index, in: session))
+        #expect(engine.processKey(Key.left, modifiers: 0, in: session))
+
+        #expect(engine.context(in: session).composition == Composition(
+            preedit: chosen + "hao", cursor: length + 2, selectionStart: length, selectionEnd: length + 2
+        ))
     }
 }
