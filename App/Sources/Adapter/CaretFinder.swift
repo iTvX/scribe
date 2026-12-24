@@ -132,7 +132,6 @@ final class CaretFinder {
             let rect = place(ofCharacter: 0, in: client, isChromium: true)
             guard number == wordNumber else { return nil }
             isUnknown = false
-            isDoubtful = rect == nil
             return rect.map(remember) ?? rememberGuess()
         }
         let rect = place(ofCharacter: markedLength - 1, in: client, isChromium: true)

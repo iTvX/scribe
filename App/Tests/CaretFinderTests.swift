@@ -126,6 +126,22 @@ import Testing
         #expect(log.shownAt == caret)
     }
 
+    /// A busy page may not have got the mark by then.
+    @Test func theSecondLetterChecksAnAnswerThatCameTooEarly() {
+        let end = caret.offsetBy(dx: 96, dy: 0)
+        answer(before: .init(rect: end), after: .init(rect: end), last: .init(rect: caret))
+        log.hasSelection = true
+        let adapter = adapter(for: .chromiumApp)
+        type("h", with: adapter)
+        keyEndTimer.fire()
+        #expect(log.shownAt == end)
+        type("a", with: adapter)
+        keyEndTimer.fire()
+        #expect(log.shownAt == caret)
+        type("o", with: adapter)
+        #expect(!keyEndTimer.isPending)
+    }
+
     /// A field in the frame of another site gets only a part of the way to the
     /// frame, until something was typed there. A terminal can still have the
     /// place before the user deleted something. In lines that wrap, Monaco has
@@ -326,8 +342,10 @@ import Testing
         keyEndTimer.fire()
         #expect(log.calls.dropFirst(2) == ["caret", "mark ni|2", "show 你 泥 呢 尼 逆"])
         #expect(log.shownAt == caret)
+        // Its place is right.
         keyEndTimer.fire()
-        #expect(log.calls.count == 5)
+        #expect(log.calls.dropFirst(5) == ["caret 1"])
+        #expect(!keyEndTimer.isPending)
     }
 
     @Test func aCommitDuringTheCheckLeavesNoWindow() {

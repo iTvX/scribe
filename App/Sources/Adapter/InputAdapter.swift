@@ -441,7 +441,10 @@ final class InputAdapter {
         guard let client = uncheckedWindow?.client, let rect = caret.check(in: client, markedLength: markedLength) else { return }
         // A key that came in meanwhile has left newer candidates, or none.
         guard let window = uncheckedWindow else { return }
-        uncheckedWindow = nil
+        uncheckedWindow?.shownAt = rect
+        if !caret.needsCheck {
+            uncheckedWindow = nil
+        }
         if canPresent(), rect != window.shownAt {
             show(window.snapshot, near: rect)
         }
