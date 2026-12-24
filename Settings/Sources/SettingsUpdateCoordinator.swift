@@ -143,7 +143,7 @@ final class SettingsUpdateCoordinator {
                     isQuitting = true
                     runtime.quit()
                 } else if record.phase == .ready || now >= deadline {
-                    failOutgoing()
+                    failOutgoing(now: now)
                 } else {
                     // The record can be read, maybe again.
                     session.say(.switching)
@@ -206,7 +206,7 @@ final class SettingsUpdateCoordinator {
         }
     }
 
-    private func failOutgoing() {
+    private func failOutgoing(now: Date = .now) {
         guard let token = outgoing else { return }
         do {
             let record = try store.read(token)
@@ -223,7 +223,12 @@ final class SettingsUpdateCoordinator {
             session.isFrozen = false
             session.say(.notReceived)
         } catch {
-            session.say(.unconfirmed)
+            // On a full disk the record can be read but not changed. The new
+            // window gives up at the deadline too.
+            guard now >= deadline else { return session.say(.unconfirmed) }
+            if let recovery { try? store.remove(recovery) }
+            recovery = token
+            abandonOutgoing()
         }
     }
 
@@ -313,7 +318,7 @@ final class SettingsUpdateCoordinator {
         let recipe = session.recipe
         let importSource = importer.source
         load() // The configuration may be what could not be read.
-        recoverDraft()
+        recoverDraft(filesMayHaveChanged: true)
         if !recipe.isEmpty { session.recipe = recipe }
         importer.source = importSource
     }
@@ -360,15 +365,25 @@ final class SettingsUpdateCoordinator {
 
     /// Restores what a window left that quit with unsaved edits, or crashed
     /// during an update. Only for pages without unsaved edits. Returns false
-    /// if there is nothing, or if that fails, which 重试 does again.
+    /// if there is nothing, or if that fails, which 重试 does again: by then
+    /// this window may have saved to the files that the edits began from.
     @discardableResult
-    private func recoverDraft() -> Bool {
+    private func recoverDraft(filesMayHaveChanged: Bool = false) -> Bool {
         do {
             guard let record = try orphanedDraft() else {
                 session.end(.restore)
                 return false
             }
-            try restore(record.draft)
+            var draft = record.draft
+            if filesMayHaveChanged {
+                // A page of default.custom.yaml still compares its own keys
+                // with what its edits began from.
+                if draft.defaults?.hasBases == true {
+                    draft.defaults?.original = defaults.loaded?.customText
+                }
+                draft.looks?.original = looks.settings?.customText
+            }
+            try restore(draft)
             // Claimed before anybody can edit it, so a second launch cannot
             // recover it concurrently.
             guard try store.claim(record, by: runtime.process) else {

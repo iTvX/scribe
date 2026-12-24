@@ -282,6 +282,36 @@ struct UpdateNoticeTests {
         #expect(try f.store.records().map { $0.draft.defaults?.schemas?.pageSize } == [9])
     }
 
+    /// The banner asks to save here first, which changes the file the draft
+    /// was made from.
+    @Test func aDraftCanBeSavedAfterSavingHereFirst() throws {
+        let f = try Fixture()
+        leaveDraft(f) {
+            $0.defaults.pageSize = 9
+            $0.looks.set("appearance/status_message", "short")
+        }
+        try f.setStore(0o500)
+        let new = f.models()
+        let window = f.coordinator(new, runtime(200))
+        window.start(scheduled: false)
+        #expect(new.session.notice == .notRestored)
+        #expect(new.defaults.addHotkey("F5") == nil)
+        new.looks.set("appearance/corner_radius", "9")
+        try f.setStore(0o700)
+        window.retry()
+        #expect(new.session.notice == .restoreBlocked)
+        new.defaults.save(.shortcuts)
+        new.looks.save()
+        window.retry()
+        #expect(new.session.notice == .restoredEdits)
+        new.defaults.save(.schemas)
+        new.looks.save()
+        #expect(!new.defaults.hasEdits(.schemas) && !new.looks.hasEdits)
+        let saved = f.models()
+        #expect(saved.defaults.pageSize == 9 && saved.defaults.hotkeys.last == "F5")
+        #expect(saved.looks.row("appearance/status_message").value == "short" && saved.looks.row("appearance/corner_radius").value == "9")
+    }
+
     /// There is nothing to check, save or revert.
     @Test func aRecipeIsRestoredWithoutAMessage() throws {
         let f = try Fixture()
@@ -494,6 +524,31 @@ struct UpdateNoticeTests {
         await Task.yield()
         #expect(h.old.session.notice == .notConfirmed)
         #expect(h.oldRuntime.launched.count == 1)
+    }
+
+    /// The disk fills up after the handoff began: the record can be read, but
+    /// neither window can write in it.
+    @Test(arguments: [true, false])
+    func aFullDiskDoesNotKeepTheWindowFrozen(withEdits: Bool) async throws {
+        let f = try Fixture()
+        let old = f.models()
+        if withEdits { old.defaults.pageSize = 9 }
+        let window = f.coordinator(old, FakeRuntime(pid: 100))
+        window.start(scheduled: false)
+        window.tick(); window.tick()
+        await Task.yield()
+        #expect(old.session.isFrozen)
+        try f.setStore(0o500)
+        window.tick(now: after(40))
+        #expect(!old.session.isFrozen)
+        #expect(old.defaults.hasEdits(.schemas) == withEdits)
+        // With room again, only a backup of the edits is left.
+        try f.setStore(0o700)
+        window.tick(now: after(41))
+        #expect(try f.store.records().map { $0.draft.defaults?.schemas?.pageSize } == (withEdits ? [9] : []))
+        // And without edits it closes on a full disk too.
+        try f.setStore(withEdits ? 0o700 : 0o500)
+        #expect(window.prepareToQuit())
     }
 
     /// The end of an earlier message takes nothing from a newer one.
