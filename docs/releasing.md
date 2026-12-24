@@ -101,11 +101,21 @@ defaults write io.github.itvx.inputmethod.Scribe BetaUpdates -bool YES
 
 已安装的中书只接受用这把密钥签名的 appcast 和安装包。私钥只存在发布用的 Mac 上（发布用的钥匙串，和 Developer ID 证书在一起），但**必须另外备份**：丢了它，已安装的中书就再也收不到更新，只能让用户手动重装新版。
 
-下面的命令里，`KEYCHAIN_DB` 是 runner 的 `.env` 里同名的路径：
+发布用的 runner 和钥匙串属于单独的用户 `ci-release`，Max 自己的用户读不了，这是有意分开的。所以下面的命令要由 Max 在「终端」里通过 `sudo` 以 `ci-release` 的身份运行，要密码时输入 Max 自己的登录密码。先进入仓库的目录，把这个函数粘贴进去，同一个窗口里就能一直用：
 
 ```bash
-KEYCHAIN_DB="$(grep '^KEYCHAIN_DB=' ~/actions-runners/scribe/.env | cut -d= -f2-)"
+release_keychain() {
+  (cd / && sudo -H -u ci-release /bin/bash -c '
+    set -euo pipefail
+    setting() { sed -n "s/^$1=//p" /Users/ci-release/actions-runners/scribe/.env; }
+    KEYCHAIN_DB="$(setting KEYCHAIN_DB)"
+    KEYCHAIN_PASSWORD="$(cat "$(setting KEYCHAIN_PASSWORD_FILE)")"
+    security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_DB"
+    '"$1")
+}
 ```
+
+它从 runner 的 `.env` 里读出钥匙串的路径（`KEYCHAIN_DB`）和密码文件，解锁钥匙串，再运行交给它的命令。读私钥的命令后面一定要接管道，否则私钥会显示在屏幕上。
 
 ### 现在的密钥
 
@@ -117,24 +127,30 @@ KEYCHAIN_DB="$(grep '^KEYCHAIN_DB=' ~/actions-runners/scribe/.env | cut -d= -f2-
   printf 'add-generic-password -s https://sparkle-project.org -a io.github.itvx.inputmethod.Scribe -l "Scribe Sparkle EdDSA key" -T /usr/bin/security -w %s %s\n' "$(Scripts/release-tool.sh key new)" "$KEYCHAIN_DB" | security -i
   ```
 
-- 公钥就是 `release.yml` 里 `SPARKLE_PUBLIC_KEY` 的值。从钥匙串重新算一遍来核对：
+- 公钥就是 `release.yml` 里 `SPARKLE_PUBLIC_KEY` 的值。从钥匙串重新算一遍来核对，只会显示公钥：
 
   ```bash
-  security find-generic-password -s https://sparkle-project.org -a io.github.itvx.inputmethod.Scribe -w "$KEYCHAIN_DB" | Scripts/release-tool.sh key public
+  release_keychain 'security find-generic-password -s https://sparkle-project.org -a io.github.itvx.inputmethod.Scribe -w "$KEYCHAIN_DB"' | Scripts/release-tool.sh key public
   ```
 
 ### 备份
 
-由 Max 在本机「终端」里做一次，私钥不在屏幕上出现：
+由 Max 做一次，私钥不在屏幕上出现。先用上面核对公钥的命令确认能读到密钥；用 Maccy 这类剪贴板历史工具的话，先让它暂停记录。
 
 1. 把私钥复制到剪贴板：
 
    ```bash
-   security find-generic-password -s https://sparkle-project.org -a io.github.itvx.inputmethod.Scribe -w "$KEYCHAIN_DB" | pbcopy
+   release_keychain 'security find-generic-password -s https://sparkle-project.org -a io.github.itvx.inputmethod.Scribe -w "$KEYCHAIN_DB"' | pbcopy
    ```
 
 2. 在密码管理器里新建一项（比如「中书 Scribe Sparkle 更新签名密钥」），粘贴进去。
-3. 清空剪贴板：
+3. 从密码管理器里再复制出来，确认算出来的是 `release.yml` 里的值：
+
+   ```bash
+   pbpaste | Scripts/release-tool.sh key public
+   ```
+
+4. 清空剪贴板：
 
    ```bash
    pbcopy </dev/null
@@ -142,10 +158,10 @@ KEYCHAIN_DB="$(grep '^KEYCHAIN_DB=' ~/actions-runners/scribe/.env | cut -d= -f2-
 
 ### 恢复
 
-钥匙串丢了或者换了发布用的 Mac 时：先从密码管理器把私钥复制到剪贴板，把它存回发布用的钥匙串（同样只经过管道），再清空剪贴板：
+钥匙串丢了或者换了发布用的 Mac 时：先重新建好发布用的钥匙串，`.env` 换了地方就改函数里的路径。然后从密码管理器把私钥复制到剪贴板，把它存回钥匙串（同样只经过管道），再清空剪贴板：
 
 ```bash
-printf 'add-generic-password -s https://sparkle-project.org -a io.github.itvx.inputmethod.Scribe -l "Scribe Sparkle EdDSA key" -T /usr/bin/security -w %s %s\n' "$(pbpaste)" "$KEYCHAIN_DB" | security -i >/dev/null 2>&1
+pbpaste | release_keychain 'key="$(cat)"; printf "add-generic-password -s https://sparkle-project.org -a io.github.itvx.inputmethod.Scribe -l \"Scribe Sparkle EdDSA key\" -T /usr/bin/security -w %s \"%s\"\n" "$key" "$KEYCHAIN_DB" | security -i >/dev/null 2>&1'
 ```
 
 ```bash
