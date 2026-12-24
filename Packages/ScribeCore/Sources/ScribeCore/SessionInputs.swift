@@ -23,6 +23,8 @@ public protocol OneShotTimer: AnyObject {
 @MainActor
 public final class ManualTimer: OneShotTimer {
     private var pending: (@MainActor () -> Void)?
+    /// How long it was last told to wait.
+    public private(set) var interval: TimeInterval?
 
     public init() {}
 
@@ -31,6 +33,7 @@ public final class ManualTimer: OneShotTimer {
     }
 
     public func start(after interval: TimeInterval, _ fire: @escaping @MainActor () -> Void) {
+        self.interval = interval
         pending = fire
     }
 

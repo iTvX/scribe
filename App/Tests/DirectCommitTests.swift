@@ -41,24 +41,25 @@ import Testing
         adapter.onStateChange = { #expect(!keyEndTimer.isPending) }
         #expect(adapter.handle(comma, client: log))
         #expect(log.calls == ["mark ，|1"])
+        // A client can take up to 7 ms to end a key event.
+        #expect(keyEndTimer.interval == 0.008)
         keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，"])
         #expect(!keyEndTimer.isPending)
     }
 
     /// With the timer that the app uses.
-    @Test func aChromiumAppGetsItSoonButNotAtOnce() async throws {
+    @Test func itNeedsNoOtherKey() async throws {
         let adapter = InputAdapter(session: session, candidates: log)
         adapter.engine = { _ in .chromiumApp }
-        #expect(adapter.handle(comma, client: log))
         let start = ProcessInfo.processInfo.systemUptime
+        _ = adapter.handle(comma, client: log)
         #expect(log.calls == ["mark ，|1"])
-        let inserted = await withCheckedContinuation { done in
-            log.onInsert = { done.resume(returning: ProcessInfo.processInfo.systemUptime - start) }
+        for _ in 0..<5000 where log.calls.count == 1 {
+            try await Task.sleep(for: .milliseconds(1))
         }
         #expect(log.calls == ["mark ，|1", "insert ，"])
-        // A client can take up to 7 ms to end a key event.
-        #expect(inserted > 0.007 && inserted < 0.2, "\(inserted)")
+        #expect(ProcessInfo.processInfo.systemUptime - start >= 0.008)
     }
 
     /// Pages that act on every key or change are common in a browser, and
