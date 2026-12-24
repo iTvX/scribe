@@ -2,12 +2,10 @@ import CoreGraphics
 import ScribeConfig
 
 /// How big the preview's stage is, and how big and where a candidate window
-/// is in it.
+/// is in it. The stage depends on the page alone: with the height of what it
+/// shows, another theme would move everything below it.
 struct PreviewSizing: Equatable {
-    static let margin: CGFloat = 20
-    /// The margin gives way before the window is drawn smaller than it is.
-    static let leastMargin: CGFloat = 10
-    static let shortest: CGFloat = 132
+    static let margin: CGFloat = 10
     /// Light and dark mode are next to each other from this width on.
     static let sideBySideWidth: CGFloat = 700
     /// A window that is this close to fitting is not blurred for the rest.
@@ -23,25 +21,15 @@ struct PreviewSizing: Equatable {
 
     /// Of one mode's stage.
     var width: CGFloat
-    /// The tallest stage on this page: 160 in the smallest window, where the
-    /// settings need the room, 200 from the usual size on.
-    var tallest: CGFloat
+    /// Up to the usual size of the window the settings need the room.
+    var height: CGFloat
     /// Whether both modes show, with their names, or one and the switch.
     var isSideBySide: Bool
 
     init(width: CGFloat, pageHeight: CGFloat) {
         isSideBySide = width >= Self.sideBySideWidth
         self.width = isSideBySide ? width / 2 : width
-        tallest = (160 + (pageHeight - 620) * 40 / 140).clamped(to: 160...200).rounded()
-    }
-
-    /// As high as what it shows, within these limits.
-    func height(showing contents: [CGSize]) -> CGFloat {
-        let heights = contents.map { content in
-            let kept = corners(beside: content.width, isScaled: false)
-            return content.height + max(Self.margin, kept.top) + max(Self.margin, kept.bottom)
-        }
-        return (heights.max() ?? 0).rounded(.up).clamped(to: Self.shortest...tallest)
+        height = (160 + (pageHeight - 760) * 40 / 140).clamped(to: 160...200).rounded()
     }
 
     struct Placement: Equatable {
@@ -50,12 +38,12 @@ struct PreviewSizing: Equatable {
         var origin: CGPoint
     }
 
-    func placement(of content: CGSize, height: CGFloat) -> Placement {
-        var kept = (top: Self.leastMargin, bottom: Self.leastMargin)
+    func placement(of content: CGSize) -> Placement {
+        var kept = (top: Self.margin, bottom: Self.margin)
         var scale: CGFloat = 1
         // Once more, because the note about the scale takes a corner too.
         for _ in 0..<3 {
-            let room = CGSize(width: width - 2 * Self.leastMargin, height: height - kept.top - kept.bottom)
+            let room = CGSize(width: width - 2 * Self.margin, height: height - kept.top - kept.bottom)
             scale = min(scale, room.width / max(1, content.width), room.height / max(1, content.height))
             let corners = corners(beside: content.width * scale, isScaled: scale < Self.nearlyFull)
             kept = (max(kept.top, corners.top), max(kept.bottom, corners.bottom))
@@ -70,15 +58,15 @@ struct PreviewSizing: Equatable {
         return Placement(scale: scale, origin: CGPoint(x: (free.width / 2).rounded(.down), y: y.rounded(.down)))
     }
 
-    /// Whether the tallest stage shows it in its real size.
-    func fits(_ content: CGSize) -> Bool { placement(of: content, height: tallest).scale == 1 }
+    /// Whether the stage shows it in its real size.
+    func fits(_ content: CGSize) -> Bool { placement(of: content).scale == 1 }
 
     /// What to keep free above and below something this wide in the middle.
     private func corners(beside content: CGFloat, isScaled: Bool) -> (top: CGFloat, bottom: CGFloat) {
         let side = (width - content) / 2
         let isAtBottom = isSideBySide && side < Self.modeName.width || isScaled && side < Self.note.width
-        return (!isSideBySide && side < Self.modeSwitch.width ? Self.modeSwitch.height : Self.leastMargin,
-                isAtBottom ? Self.modeName.height : Self.leastMargin)
+        return (!isSideBySide && side < Self.modeSwitch.width ? Self.modeSwitch.height : Self.margin,
+                isAtBottom ? Self.modeName.height : Self.margin)
     }
 
     /// What the corner says about a window that is not in its real size.

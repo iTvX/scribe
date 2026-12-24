@@ -40,7 +40,21 @@ import Testing
         return field.convert(field.bounds, to: nil).midY
     }
 
-    @Test func theEditedRowStaysWhereItIsWhileThePreviewGrows() async throws {
+    /// 浅色模式 and 深色模式 used to go under a preview that grew.
+    @Test func anotherThemeMovesNothing() async throws {
+        defer { window.close() }
+        try await settle()
+        let scroll = try #require(views(NSScrollView.self).first { ($0.documentView?.frame.height ?? 0) > $0.frame.height })
+        let (frame, position) = (scroll.frame, try fieldPosition())
+        for id in ["scribe_vermilion", "ink", "native", "scribe_blue"] {
+            model.selectTheme(id)
+            try await settle()
+            #expect(scroll.frame == frame && scroll.contentView.bounds.minY == 0, "\(id)")
+            #expect(abs(try fieldPosition() - position) < 1, "\(id)")
+        }
+    }
+
+    @Test func theEditedRowStaysWhereItIsWhileTheNoticeIsThere() async throws {
         defer { window.close() }
         try await settle()
         let scroll = try #require(views(NSScrollView.self).first { ($0.documentView?.frame.height ?? 0) > $0.frame.height })

@@ -1,28 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// Keeps the settings where they are on screen while what is pinned above them
-/// grows or shrinks, as it does when an edit makes the candidate window bigger.
+/// Keeps the settings where they are on screen while the notice about a copy,
+/// which is pinned above them, comes and goes.
 @MainActor
 final class PinnedLayout {
-    enum Part { case stage, notice }
-
     weak var scrollView: NSScrollView?
-    private var heights: [Part: CGFloat] = [:]
-    private var pinnedHeight: CGFloat?
+    private var height: CGFloat = 0
+    private var scrolledHeight: CGFloat?
 
-    /// The height a part gets. It grows at once. It shrinks only while the
-    /// pointer is elsewhere: scrolled to the top, the settings have to follow.
-    func height(_ part: Part, wanted: CGFloat, isHeld: Bool) -> CGFloat {
-        let height = isHeld ? max(wanted, heights[part] ?? 0) : wanted
-        heights[part] = height
+    /// The height the notice gets. It has it at once. It gives it back only
+    /// while the pointer is elsewhere: scrolled to the top, the settings have
+    /// to follow.
+    func noticeHeight(wanted: CGFloat, isHeld: Bool) -> CGFloat {
+        height = isHeld ? max(wanted, height) : wanted
         return height
     }
 
     /// Scrolls by as much as the visible part of the settings lost or won.
-    fileprivate func setPinnedHeight(_ height: CGFloat) {
-        defer { pinnedHeight = height }
-        if let old = pinnedHeight, old != height { scroll(by: height - old) }
+    fileprivate func setNoticeHeight(_ height: CGFloat) {
+        defer { scrolledHeight = height }
+        if let old = scrolledHeight, old != height { scroll(by: height - old) }
     }
 
     fileprivate func scroll(by distance: CGFloat) {
@@ -33,13 +31,13 @@ final class PinnedLayout {
     }
 }
 
-/// Tells the layout how high the pinned part is, before the new height shows.
-struct PinnedHeight: NSViewRepresentable {
+/// Tells the layout how high the notice is, before the new height shows.
+struct NoticeHeight: NSViewRepresentable {
     var height: CGFloat
     var layout: PinnedLayout
 
     func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) { layout.setPinnedHeight(height) }
+    func updateNSView(_ view: NSView, context: Context) { layout.setNoticeHeight(height) }
 }
 
 /// Behind the gallery, the first thing that scrolls: finds the scroll view,

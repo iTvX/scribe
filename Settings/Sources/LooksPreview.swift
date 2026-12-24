@@ -24,18 +24,14 @@ struct LooksPinned: View {
         if let appearance = model.preview {
             let sizing = PreviewSizing(width: column.width, pageHeight: column.pageHeight)
             let modes = sizing.isSideBySide ? [false, true] : [isDark]
-            // Both looks count in either layout, so switching the mode moves nothing.
             let looks = drawings.drawings(of: appearance, in: sizing, displayScale: displayScale)
-            let stage = min(
-                sizing.tallest,
-                layout.height(.stage, wanted: sizing.height(showing: [looks.light.size, looks.dark.size]), isHeld: isHeld))
-            let notice = layout.height(.notice, wanted: model.copyNotice == nil ? 0 : 44, isHeld: isHeld)
+            let notice = layout.noticeHeight(wanted: model.copyNotice == nil ? 0 : 44, isHeld: isHeld)
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     ForEach(modes, id: \.self) { mode in
                         PreviewStage(
                             drawings: drawings, appearance: appearance, drawing: mode ? looks.dark : looks.light, isDark: mode,
-                            sizing: sizing, height: stage)
+                            sizing: sizing)
                     }
                 }
                 .accessibilityElement(children: .ignore)
@@ -50,7 +46,7 @@ struct LooksPinned: View {
             }
             .inSettingsColumn()
             .padding(.top, SettingsScroll<EmptyView>.top)
-            .background(PinnedHeight(height: stage + notice, layout: layout))
+            .background(NoticeHeight(height: notice, layout: layout))
         }
     }
 
@@ -100,7 +96,6 @@ private struct PreviewStage: View {
     var drawing: PreviewDrawings.Drawing
     var isDark: Bool
     var sizing: PreviewSizing
-    var height: CGFloat
     /// Counts the changes of 状态提示, each of which shows examples for a moment.
     @State private var statusTurn = 0
     @State private var showsStatus = false
@@ -112,7 +107,7 @@ private struct PreviewStage: View {
         let content = statuses.isEmpty ? drawing.size : CGSize(
             width: statuses.map(\.size.width).reduce(0, +) + CGFloat(statuses.count - 1) * PreviewDrawings.statusGap,
             height: statuses.map(\.size.height).max() ?? 0)
-        let placement = sizing.placement(of: content, height: height)
+        let placement = sizing.placement(of: content)
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: isDark ? Self.darkScreen : Self.lightScreen, startPoint: .topLeading, endPoint: .bottomTrailing)
             Group {
@@ -128,7 +123,7 @@ private struct PreviewStage: View {
             .scaleEffect(placement.scale, anchor: .topLeading)
             .offset(x: placement.origin.x, y: placement.origin.y)
         }
-        .frame(width: sizing.width, height: height, alignment: .topLeading)
+        .frame(width: sizing.width, height: sizing.height, alignment: .topLeading)
         .overlay(alignment: .bottomLeading) {
             if sizing.isSideBySide { Text(isDark ? "深色" : "浅色").padding(.horizontal, 12).padding(.vertical, 9) }
         }
@@ -190,9 +185,7 @@ private struct PreviewStage: View {
     private static let darkScreen = [Color(red: 0.20, green: 0.23, blue: 0.30), Color(red: 0.28, green: 0.25, blue: 0.33)]
 }
 
-/// The preview's pictures, drawn again only when a look changes. Their sizes
-/// are known before the stage is laid out, so the page never opens at one
-/// height and jumps to another.
+/// The preview's pictures, drawn again only when a look changes.
 @MainActor
 final class PreviewDrawings {
     struct Drawing {
