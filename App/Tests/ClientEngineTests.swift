@@ -71,4 +71,42 @@ import Testing
     @Test func anAppThatDoesNotRunIsNothingSpecial() {
         #expect(ClientEngines().engine(of: "io.github.itvx.scribe.no-such-app") == .other)
     }
+
+    static let chromium = ["Frameworks/Electron Framework.framework/Resources/resources.pak"]
+
+    @Test func anAppIsLookedAtOnce() throws {
+        let app = try app(Self.chromium)
+        defer { try? FileManager.default.removeItem(at: app) }
+        var looks = 0
+        let engines = ClientEngines { bundleID in
+            #expect(bundleID == "example.app")
+            looks += 1
+            return [app]
+        }
+        #expect(engines.engine(of: "example.app") == .chromiumApp)
+        #expect(engines.engine(of: "example.app") == .chromiumApp)
+        #expect(looks == 1)
+    }
+
+    /// First opened from its disk image, and later from Applications.
+    @Test func aCopyThatMayNotBeReadSaysNothingAboutTheNext() throws {
+        let installed = try app(Self.chromium)
+        defer { try? FileManager.default.removeItem(at: installed) }
+        var running = [URL(filePath: "/Volumes/no-such-disk/My.app")]
+        let engines = ClientEngines { _ in running }
+        #expect(engines.engine(of: "example.app") == .other)
+        running = []
+        #expect(engines.engine(of: "example.app") == .other)
+        running = [installed]
+        #expect(engines.engine(of: "example.app") == .chromiumApp)
+    }
+
+    @Test func oneCopyWithChromiumIsEnough() throws {
+        let old = try app([]), new = try app(Self.chromium)
+        defer {
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.removeItem(at: new)
+        }
+        #expect(ClientEngines { _ in [old, new] }.engine(of: "example.app") == .chromiumApp)
+    }
 }

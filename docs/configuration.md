@@ -92,7 +92,7 @@ patch:
 | `app_options/<bundle ID>/<选项>` | `app_options/<bundle ID>/<选项>` | 是 / 否 | 某个应用里会话一开始就设上的 Rime 选项，比如 `ascii_mode`、`inline`、`no_inline`、`vim_mode`。中书自己还认一个 `defer_direct_commit`，见表后 |
 | `compatibility/report_as_squirrel` | （无） | 是 / 否 | 告诉 librime 前端是 Squirrel（鼠鬚管）而不是 Scribe，给只认鼠须管的 Lua 脚本用，见 [从鼠须管迁移](migrating-from-squirrel.md) |
 
-VS Code、Cursor、Claude 这类应用里的终端只看按下的是哪个键，所以中文标点容易变成英文标点。`defer_direct_commit` 让标点（没有输入码时直接上屏的单个字符）等这个键结束以后再上屏，大约晚 0.01 秒，终端收到的就是「，」。自带 Chromium 的应用，中书会自动打开，不用设。浏览器默认不开：有的网页每收到一次输入就改写内容，会多出一个标点。要在 Chrome 里用网页版的终端，或者哪个应用里标点不对，可以自己指定开还是关：
+VS Code、Cursor、Claude 这类应用里的终端只看按下的是哪个键，所以中文标点容易变成英文标点。`defer_direct_commit` 让标点（没有输入码时直接上屏的单个字符）等这个键结束以后再上屏，大约晚 0.01 秒，终端收到的就是「，」。自带 Chromium 的应用，中书会自动打开，不用设；装在外接磁盘上，或者在主目录里但不在 `~/Applications` 的，中书不去看，要自己打开。浏览器默认不开：有的网页每收到一次输入就改写内容，会多出一个标点。要在 Chrome 里用网页版的终端，或者哪个应用里标点不对，可以自己指定开还是关：
 
 ```yaml
 patch:

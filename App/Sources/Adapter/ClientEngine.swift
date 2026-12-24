@@ -38,14 +38,22 @@ final class ClientEngines {
     static let shared = ClientEngines()
 
     private var known: [String: ClientEngine] = [:]
+    /// Where the copies of an app are that run now, which need not be where
+    /// LaunchServices would open it.
+    private let runningCopies: (_ bundleID: String) -> [URL]
+
+    init(runningCopies: @escaping (_ bundleID: String) -> [URL] = {
+        NSRunningApplication.runningApplications(withBundleIdentifier: $0).compactMap(\.bundleURL)
+    }) {
+        self.runningCopies = runningCopies
+    }
 
     func engine(of bundleID: String) -> ClientEngine {
         if let engine = known[bundleID] { return engine }
-        // The copy that runs, which need not be the one LaunchServices opens.
-        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-        guard !apps.isEmpty else { return .other }
-        let engine = apps.compactMap(\.bundleURL).filter(Self.mayRead).map(ClientEngine.init(appAt:))
-            .first { $0 != .other } ?? .other
+        let copies = runningCopies(bundleID).filter(Self.mayRead)
+        // Nothing to remember: the app may move to where it can be read.
+        guard !copies.isEmpty else { return .other }
+        let engine = copies.map(ClientEngine.init(appAt:)).first { $0 != .other } ?? .other
         known[bundleID] = engine
         return engine
     }
