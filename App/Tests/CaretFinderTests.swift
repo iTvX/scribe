@@ -48,8 +48,8 @@ import Testing
 
     // Chromium.
 
-    /// What the client says before the first mark, after the key, and about
-    /// the last character. During a key nobody asks for the first one.
+    /// What the client says before the first mark, after it, and about the
+    /// last character.
     func answer(before: CaretFinder.Answer, after: CaretFinder.Answer, last: CaretFinder.Answer? = nil) {
         log.caret = { [log] index in
             index > 0 ? last ?? after : log.isMarked ? after : before
@@ -57,19 +57,16 @@ import Testing
     }
 
     @Test(arguments: [ClientEngine.chromiumApp, .chromiumBrowser])
-    func chromiumIsAskedBeforeTheMarkAndAfterTheKey(engine: ClientEngine) {
+    func chromiumIsAskedBeforeTheMark(engine: ClientEngine) {
         let adapter = adapter(for: engine)
         type("n", with: adapter)
         #expect(log.calls == ["caret", "mark n|1", "show 你好 你 泥 呢 尼"])
-        keyEndTimer.fire()
-        #expect(log.calls.dropFirst(3) == ["caret"])
         #expect(log.shownAt == caret)
         // Every word anew.
         log.calls.removeAll()
         type(" n", with: adapter)
         #expect(log.calls == ["insert 你好", "hide", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
-        keyEndTimer.fire()
-        #expect(log.calls.dropFirst(5) == ["caret"])
+        #expect(!keyEndTimer.isPending)
     }
 
     /// As in the terminal of VS Code after letters typed without marks.
@@ -84,33 +81,61 @@ import Testing
     }
 
     /// With a word composed before those letters, it still has the place
-    /// before them. A window that jumps a little with every word would be
-    /// worse than one that is a little off.
-    @Test(arguments: [(99, false), (101, true)])
-    func anOldPlaceIsCorrectedAfterTheKey(distance: CGFloat, moves: Bool) {
-        let moved = caret.offsetBy(dx: distance, dy: 1)
-        answer(before: .init(rect: caret), after: .init(rect: moved))
+    /// before them, until the word is marked. The line can have wrapped, too.
+    @Test(arguments: [NSPoint(x: 60, y: 0), NSPoint(x: -90, y: 0), NSPoint(x: -90, y: -18)])
+    func afterTextOfItsOwnChromiumIsAskedAgain(move: NSPoint) {
         let adapter = adapter(for: .chromiumApp)
+        type("n ", with: adapter)
+        adapter.setASCIIMode(true)
+        type("a", with: adapter)
+        adapter.setASCIIMode(false)
+        log.calls.removeAll()
+        let moved = caret.offsetBy(dx: move.x, dy: move.y)
+        answer(before: .init(rect: caret), after: .init(rect: moved))
         type("n", with: adapter)
-        #expect(log.shownAt == caret)
-        keyEndTimer.fire()
-        #expect(log.shownAt == (moves ? moved : caret))
-        #expect(log.calls.count { $0.hasPrefix("show") } == (moves ? 2 : 1))
+        #expect(log.calls == ["caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼"])
+        #expect(log.shownAt == moved)
+        // The next word follows one of Scribe's.
+        log.calls.removeAll()
+        type(" n", with: adapter)
+        #expect(log.calls == ["insert 你好", "hide", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
     }
 
-    /// Chromium 156 answers for an editor with EditContext with the start of
-    /// the line once the page has got the mark, and in some also at the second
-    /// letter.
-    @Test(arguments: [9, -202])
-    func aLaterPlaceFurtherLeftIsNotUsed(atTheSecondLetter: CGFloat) {
+    @Test(arguments: ["Escape", "a shortcut", "another app"])
+    func afterAnythingElseThePlaceFurtherOnCounts(what: String) {
+        let adapter = adapter(for: .chromiumApp)
+        for (move, counts) in [(NSPoint(x: 60, y: 0), true), (NSPoint(x: -90, y: 2), false), (NSPoint(x: -90, y: -18), true)] {
+            log.caret = { [caret] _ in .init(rect: caret) }
+            type("n ", with: adapter)
+            switch what {
+            case "Escape":
+                _ = adapter.handle(KeyInput(kind: .keyDown, keyCode: 53, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", flags: []), client: log)
+            case "a shortcut":
+                _ = adapter.handle(KeyInput(kind: .keyDown, keyCode: 9, characters: "v", charactersIgnoringModifiers: "v", flags: .command), client: log)
+            default:
+                adapter.deactivate(client: log)
+                adapter.activate(capsLockOn: false, client: log)
+            }
+            let moved = caret.offsetBy(dx: move.x, dy: move.y)
+            answer(before: .init(rect: caret), after: .init(rect: moved))
+            type("n", with: adapter)
+            #expect(log.shownAt == (counts ? moved : caret))
+            type(" ", with: adapter)
+        }
+    }
+
+    /// Chromium 156 can answer for an editor with EditContext with the start
+    /// of the line once a word is marked, and in some also at the second letter.
+    /// In lines that wrap, Monaco has the second letter far to the right.
+    @Test(arguments: [9, -202, 446])
+    func aLaterPlaceOnTheLineIsNotUsed(atTheSecondLetter: CGFloat) {
         let start = caret.offsetBy(dx: 300, dy: 0)
         answer(
             before: .init(rect: start), after: .init(rect: start.offsetBy(dx: -202, dy: 2)),
             last: .init(rect: start.offsetBy(dx: atTheSecondLetter, dy: 2)))
         let adapter = adapter(for: .chromiumApp)
-        type("n", with: adapter)
-        keyEndTimer.fire()
-        type("i", with: adapter)
+        adapter.activate(capsLockOn: false, client: log)
+        type("ni", with: adapter)
         #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret", "caret 1"])
         #expect(log.shownAt == start)
     }
@@ -160,26 +185,22 @@ import Testing
         log.onQuestion = { time += 0.09 }
         type(" n", with: adapter)
         keyEndTimer.fire()
-        #expect(log.calls.count { $0.hasPrefix("caret") } == (engine == .other ? 3 : 4))
+        #expect(log.calls.count { $0.hasPrefix("caret") } == (engine == .other || answer != Self.nothing ? 3 : 4))
     }
 
     /// A field in the frame of another site gets only a part of the way to
-    /// the frame, until something was typed there. By the second letter it is
-    /// always right.
-    @Test func placesOnTwoLinesAreDecidedByTheSecondLetter() {
-        let right = caret.offsetBy(dx: 83, dy: -104)
+    /// the frame, until something was typed there. The second letter is right
+    /// then, and lower.
+    @Test(arguments: [-104, 104])
+    func onlyALowerPlaceOfTheSecondLetterIsUsed(dy: CGFloat) {
+        let second = caret.offsetBy(dx: 83, dy: dy)
         let adapter = adapter(for: .chromiumApp)
-        type("n ", with: adapter)
-        log.calls.removeAll()
-        answer(before: .init(rect: caret), after: .init(rect: right), last: .init(rect: right.offsetBy(dx: 9, dy: 0)))
+        answer(before: .init(rect: caret), after: .init(rect: caret), last: .init(rect: second))
         type("n", with: adapter)
-        keyEndTimer.fire()
         #expect(log.shownAt == caret)
-        type("i", with: adapter)
-        #expect(log.shownAt == right.offsetBy(dx: 9, dy: 0))
-        type("hao", with: adapter)
-        #expect(log.shownAt == right.offsetBy(dx: 9, dy: 0))
-        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret", "caret 1"])
+        type("ihao", with: adapter)
+        #expect(log.shownAt == (dy < 0 ? second : caret))
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret 1"])
     }
 
     /// Asking can wait for the page, so the next word on the line, where one
@@ -193,7 +214,7 @@ import Testing
         type("n", with: adapter)
         keyEndTimer.fire()
         type("ih", with: adapter)
-        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret"] + (isDoubted ? ["caret 1"] : []))
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret"] + (isDoubted ? ["caret 1"] : []))
     }
 
     @Test func theWindowGetsTheCandidatesOfTheLastKeyBeforeTheCheck() {

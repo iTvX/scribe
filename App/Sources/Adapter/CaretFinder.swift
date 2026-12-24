@@ -29,11 +29,20 @@ final class CaretFinder {
 
     /// Where the word being typed is.
     private var word: Place?
-    var wordRect: NSRect? { word?.rect }
     /// Which word that is.
     private var wordNumber = 0
-    /// Whether Chromium still has to be asked again about this word.
+    /// Whether Chromium did not know the place yet, but will once the page has
+    /// got the mark; see `check`.
     private(set) var needsCheck = false
+    /// What the client may have got itself: nothing, keys that can have moved
+    /// the caret, or text.
+    private enum OwnInput: Comparable {
+        case none, keys, text
+    }
+    /// Since the last word.
+    private var ownInput = OwnInput.none
+    /// Before the word being typed, until the client was asked again.
+    private var ownInputBefore = OwnInput.none
     /// Whether the client took so long to answer that it is asked nothing
     /// more about this word. Its page is stuck, and Scribe waits for each
     /// answer.
@@ -45,13 +54,20 @@ final class CaretFinder {
     func reset() {
         begin()
         last = nil
+        ownInput = .keys
     }
 
     private func begin() {
         word = nil
         wordNumber += 1
         needsCheck = false
+        ownInputBefore = .none
         isStuck = false
+    }
+
+    /// The client gets a key that Rime left alone.
+    func clientGetsKey(typingText: Bool) {
+        ownInput = max(ownInput, typingText ? .text : .keys)
     }
 
     // InputMethodKit keeps a client's first answer about a character for as
@@ -60,47 +76,56 @@ final class CaretFinder {
 
     /// A word is about to be marked in the client, where nothing is.
     ///
-    /// Chromium is asked now, and again by `check`. In between, during the
-    /// key, it answers for text that the page has not got yet: in an empty
-    /// field with the corner of the page. Other apps are asked after the mark,
-    /// which can move the word to the next line.
+    /// Chromium is asked now. During the key, after the mark, it answers for
+    /// text that the page has not got yet: in an empty field Chromium 150
+    /// does not know then, and Chromium 156 gives the start of the line in
+    /// editors that use EditContext, such as VS Code's. Other apps are asked
+    /// after the mark, which can move the word to the next line.
     ///
     /// `followsCommit` says that the same key has just committed the last
     /// word, which the page has not drawn yet. Chromium 156 can then answer
     /// with the start of the line.
     func wordBegins(in client: TextClient, isChromium: Bool, followsCommit: Bool = false) {
         begin()
+        let own = ownInput
+        ownInput = .none
         guard isChromium else { return }
-        needsCheck = true
-        guard var rect = place(ofCharacter: 0, in: client, isChromium: true) else { return }
+        ownInputBefore = own
+        guard var rect = place(ofCharacter: 0, in: client, isChromium: true) else {
+            needsCheck = true
+            return
+        }
         if followsCommit, let last, isOnOneLine(rect, last.rect) {
             rect.origin.x = max(rect.minX, last.rect.minX)
         }
         _ = remember(rect, isDoubtful: !isNearLast(rect))
     }
 
-    /// Asks Chromium again once the page has got the mark. Neither answer can
-    /// be trusted alone. Before the mark, Chromium 150 may not know, or have
-    /// an old place, as in a terminal after letters typed without marks. After
-    /// the mark, Chromium 156 gives another place than the caret in editors
-    /// that use EditContext, such as VS Code's.
+    /// The word is marked, still in the same key.
     ///
-    /// Returns the place that counts, or nil if the next word began while the
-    /// client was asked.
+    /// What Chromium 150 says before the mark can be an old place, as in a
+    /// terminal that got letters itself. It knows the new one now. After keys
+    /// that typed nothing, Chromium 156 can give the start of the line now, so
+    /// then the place further on in the text counts.
+    func wordIsMarked(in client: TextClient) {
+        let own = ownInputBefore
+        ownInputBefore = .none
+        guard own != .none, let word,
+              let rect = place(ofCharacter: 0, in: client, isChromium: true), rect != word.rect,
+              own == .text || isFurtherOn(rect, than: word.rect)
+        else { return }
+        _ = remember(rect, isDoubtful: true)
+    }
+
+    /// Asks Chromium again once the page has got the mark.
+    ///
+    /// Returns nil if the next word began while the client was asked.
     func check(in client: TextClient) -> NSRect? {
         let number = wordNumber
-        let later = place(ofCharacter: 0, in: client, isChromium: true)
+        let rect = place(ofCharacter: 0, in: client, isChromium: true)
         guard number == wordNumber else { return nil }
         needsCheck = false
-        guard let first = word, !first.isGuess else {
-            return later.map { remember($0, isDoubtful: !isNearLast($0)) } ?? rememberGuess()
-        }
-        guard let later, !agrees(later, with: first.rect) else { return first.rect }
-        guard isOnOneLine(later, first.rect) else {
-            word?.isDoubtful = true
-            return first.rect
-        }
-        return remember(later, isDoubtful: first.isDoubtful)
+        return rect.map { remember($0, isDoubtful: !isNearLast($0)) } ?? rememberGuess()
     }
 
     /// The caret line, or the best guess, for text that is `markedLength`
@@ -119,8 +144,9 @@ final class CaretFinder {
         if markedLength > 1, word?.isDoubtful ?? true,
            let rect = place(ofCharacter: markedLength - 1, in: client, isChromium: isChromium) {
             // Chromium's first answers can leave out where a frame is, as in
-            // the panels of VS Code extensions.
-            if let word, !word.isGuess, agrees(rect, with: word.rect) {
+            // the panels of VS Code extensions. In lines that wrap, Monaco has
+            // this character far off, but not lower.
+            if let word, !word.isGuess, !isLower(rect, than: word.rect) {
                 return remember(word.rect)
             }
             return remember(rect)
@@ -153,27 +179,23 @@ final class CaretFinder {
         return rect
     }
 
-    /// About as far as a word goes. For less than that, moving the window is
-    /// not worth it: in terminals there is a difference in every word.
-    private static let wordWidth: CGFloat = 100
-
     private func isOnOneLine(_ rect: NSRect, _ other: NSRect) -> Bool {
         abs(rect.midY - other.midY) < rect.height / 2
     }
 
-    /// Whether a later answer is no reason to move the window. When Chromium
-    /// is wrong about a place on the right line, it is one before the caret:
-    /// an old one, or the start of the line.
-    private func agrees(_ later: NSRect, with place: NSRect) -> Bool {
-        isOnOneLine(later, place) && later.minX - place.minX < Self.wordWidth
+    private func isLower(_ rect: NSRect, than other: NSRect) -> Bool {
+        !isOnOneLine(rect, other) && rect.midY < other.midY
     }
 
-    private func isNear(_ rect: NSRect, _ other: NSRect) -> Bool {
-        isOnOneLine(rect, other) && abs(rect.minX - other.minX) < Self.wordWidth
+    /// Whether a place comes after another in the text.
+    private func isFurtherOn(_ rect: NSRect, than other: NSRect) -> Bool {
+        isLower(rect, than: other) || isOnOneLine(rect, other) && rect.minX > other.minX
     }
 
+    /// Whether it is on the line of the last answer, about as far away as a
+    /// word goes.
     private func isNearLast(_ rect: NSRect) -> Bool {
-        last.map { isNear(rect, $0.rect) } ?? false
+        last.map { isOnOneLine(rect, $0.rect) && abs(rect.minX - $0.rect.minX) < 100 } ?? false
     }
 
     /// The answer, unless it says that the client does not know: zero, which

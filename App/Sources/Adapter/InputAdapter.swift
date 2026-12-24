@@ -49,6 +49,12 @@ struct KeyInput: Equatable, Sendable {
     /// the event does not say.
     var timestamp: TimeInterval
 
+    /// Whether an app takes the key for text, unlike an arrow or Return.
+    var isText: Bool {
+        guard let first = characters?.unicodeScalars.first else { return false }
+        return ![.control, .privateUse].contains(first.properties.generalCategory)
+    }
+
     init(
         kind: Kind,
         keyCode: UInt16,
@@ -154,9 +160,9 @@ final class InputAdapter {
     /// A commit that waits for the client to end the key event, marked in the
     /// client until then; see `mustWait`.
     private var waitingCommit: WaitingCommit?
-    /// The candidates of a word whose place is checked then; see
+    /// The candidates of a word whose place is known only then; see
     /// `CaretFinder.check`.
-    private var uncheckedWindow: UncheckedWindow?
+    private var waitingWindow: WaitingWindow?
     private let keyEndTimer: OneShotTimer
     /// The service owns focus across controllers; a late old controller may
     /// still commit to its client, but must not touch the shared window.
@@ -290,6 +296,7 @@ final class InputAdapter {
             ) else {
                 // A Command shortcut, say.
                 tap?.isCombination = true
+                caret.clientGetsKey(typingText: false)
                 return false
             }
             // Rime sees for itself that it was no tap.
@@ -297,6 +304,9 @@ final class InputAdapter {
             let result = session.handle(key)
             let waits = result.handled && mustWait(result.actions, typedWith: input, in: client)
             apply(result.actions, to: client, commitWaits: waits)
+            if !result.handled {
+                caret.clientGetsKey(typingText: input.isText)
+            }
             return result.handled
         case .flagsChanged:
             isCapsLockUnconfirmed = false
@@ -393,7 +403,7 @@ final class InputAdapter {
     }
 
     private func startKeyEndTimer() {
-        guard waitingCommit != nil || uncheckedWindow != nil else { return }
+        guard waitingCommit != nil || waitingWindow != nil else { return }
         keyEndTimer.start(after: Self.keyEndDelay) { [weak self] in
             guard let self else { return }
             // Never both: a commit waits only when nothing is being composed.
@@ -402,7 +412,7 @@ final class InputAdapter {
             if waitingCommit != nil {
                 finishWaitingCommit()
             } else {
-                checkWindow()
+                showWaitingWindow()
             }
         }
     }
@@ -421,19 +431,17 @@ final class InputAdapter {
         }
     }
 
-    private struct UncheckedWindow {
+    private struct WaitingWindow {
         var snapshot: CandidateSnapshot
         var client: TextClient
-        /// Nil until Chromium knows a place for it.
-        var shownAt: NSRect?
     }
 
-    private func checkWindow() {
-        guard let client = uncheckedWindow?.client, let rect = caret.check(in: client) else { return }
+    private func showWaitingWindow() {
+        guard let client = waitingWindow?.client, let rect = caret.check(in: client) else { return }
         // A key that came in meanwhile has left newer candidates, or none.
-        guard let window = uncheckedWindow else { return }
-        uncheckedWindow = nil
-        if canPresent(), rect != window.shownAt {
+        guard let window = waitingWindow else { return }
+        waitingWindow = nil
+        if canPresent() {
             show(window.snapshot, near: rect)
         }
     }
@@ -499,7 +507,7 @@ final class InputAdapter {
     /// The input method is no longer active for this client.
     func deactivate(client: TextClient) {
         commitComposition(client: client)
-        uncheckedWindow = nil
+        waitingWindow = nil
         if canPresent() {
             candidates.hide()
             candidates.delegate = nil
@@ -515,7 +523,7 @@ final class InputAdapter {
 
     func close() {
         insertWaitingCommit()
-        uncheckedWindow = nil
+        waitingWindow = nil
         session.close()
         // Another controller may already own the shared window by the time
         // this controller's asynchronous teardown runs.
@@ -554,6 +562,7 @@ final class InputAdapter {
                 applied.text = call
                 markedLength = marked.text.utf16.count
                 client.setMarkedText(marked)
+                caret.wordIsMarked(in: client)
             case .showCandidates(let snapshot):
                 // Without candidates, and with the input shown inline, there
                 // is nothing to show.
@@ -573,20 +582,14 @@ final class InputAdapter {
     private func present(_ snapshot: CandidateSnapshot?, of call: Int, to client: TextClient) {
         guard applied.window <= call else { return }
         applied.window = call
-        uncheckedWindow = nil
+        waitingWindow = nil
         guard canPresent() else { return }
         guard let snapshot else {
             candidates.hide()
             return
         }
         if markedLength > 0, caret.needsCheck {
-            // Shown now if there is a place for it, and moved if that turns
-            // out to be wrong.
-            let rect = caret.wordRect
-            if let rect {
-                show(snapshot, near: rect)
-            }
-            uncheckedWindow = UncheckedWindow(snapshot: snapshot, client: client, shownAt: rect)
+            waitingWindow = WaitingWindow(snapshot: snapshot, client: client)
             startKeyEndTimer()
         } else if let rect = caretRect(in: client), applied.window == call, canPresent() {
             show(snapshot, near: rect)
