@@ -36,6 +36,7 @@ final class AuditTextInput: NSObject, IMKTextInput {
     var marked = NSRange(location: NSNotFound, length: NSNotFound)
     var selected = NSRange(location: 0, length: 0)
     var caretAttributes: [AnyHashable: Any] = [:]
+    var caretDelay: TimeInterval = 0
     var askedPoint: NSPoint?
 
     func insertText(_ string: Any!, replacementRange: NSRange) {}
@@ -50,6 +51,7 @@ final class AuditTextInput: NSObject, IMKTextInput {
         return 0
     }
     func attributes(forCharacterIndex index: Int, lineHeightRectangle lineRect: UnsafeMutablePointer<NSRect>!) -> [AnyHashable: Any]! {
+        Thread.sleep(forTimeInterval: caretDelay)
         lineRect?.pointee = NSRect(x: index, y: 0, width: 1, height: 12)
         return caretAttributes
     }

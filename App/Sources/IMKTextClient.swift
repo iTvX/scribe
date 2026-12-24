@@ -71,7 +71,10 @@ extension IMKTextClient: TextClient {
     /// asks it, and waits up to 1.5 seconds for the answer. The point is in
     /// the field, since a frame can be a page of its own.
     func waitForPage() {
+        let start = ProcessInfo.processInfo.systemUptime
         let caret = caret(at: 0).rect
+        // Chromium 150 may have asked the page for that already.
+        guard ProcessInfo.processInfo.systemUptime - start < 1 else { return }
         var isMarked = ObjCBool(false)
         _ = client.characterIndex(
             for: NSPoint(x: caret.midX, y: caret.midY), tracking: kIMKNearestBoundaryMode, inMarkedRange: &isMarked

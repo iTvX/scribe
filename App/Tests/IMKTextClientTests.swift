@@ -41,4 +41,10 @@ import Testing
         try #require(IMKTextClient(field, controller: controller)).waitForPage()
         #expect(field.askedPoint == NSPoint(x: 0.5, y: 6))
     }
+
+    @Test func aPageThatGaveNoAnswerIsNotAskedAgain() throws {
+        field.caretDelay = 1.01
+        try #require(IMKTextClient(field, controller: controller)).waitForPage()
+        #expect(field.askedPoint == nil)
+    }
 }
