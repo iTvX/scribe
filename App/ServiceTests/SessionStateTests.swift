@@ -135,6 +135,18 @@ extension RecoveryTests {
         #expect(a.text.commits == ["n"])
     }
 
+    /// Rime's express_editor has no binding for it.
+    @Test func aCapitalLetterCommitsAndGoesToTheClient() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.type("ni", into: a)
+        #expect(!fixture.press(0, "A", .shift, in: a))
+        #expect(a.text.commits == ["你"])
+        #expect(a.text.marked.text.isEmpty)
+    }
+
     /// Another app can cancel a logout after Scribe closed librime for it;
     /// typing must still work afterwards.
     @Test func aCancelledLogoutStartsLibrimeAgainOnTheNextKey() throws {

@@ -34,12 +34,13 @@ import Testing
     }
 
     enum Key {
-        case comma, letter, space, enter, command, shift
+        case comma, letter, capital, space, enter, command, shift
 
         var input: KeyInput {
             switch self {
             case .comma: down(",", code: 43)
             case .letter: down("n", code: 45)
+            case .capital: down("N", code: 45, flags: .shift)
             case .space: down(" ", code: 49)
             case .enter: down("\r", code: 36)
             case .command: flags(.command, code: 55)
@@ -47,8 +48,8 @@ import Testing
             }
         }
 
-        private func down(_ characters: String, code: UInt16) -> KeyInput {
-            KeyInput(kind: .keyDown, keyCode: code, characters: characters, charactersIgnoringModifiers: characters, flags: [])
+        private func down(_ characters: String, code: UInt16, flags: MacModifierFlags = []) -> KeyInput {
+            KeyInput(kind: .keyDown, keyCode: code, characters: characters, charactersIgnoringModifiers: characters, flags: flags)
         }
 
         private func flags(_ flags: MacModifierFlags, code: UInt16) -> KeyInput {
@@ -127,6 +128,13 @@ import Testing
     ])
     func keysThatComeAtOnceGiveThePageTime(keys: [Key], calls: [String]) {
         #expect(type(keys, every: 0.004, in: adapter()) == calls)
+    }
+
+    /// Chromium gives the page both at once, so there is nothing to wait for.
+    @Test func aKeyDoesNotWaitForTheTextItCommits() {
+        let adapter = adapter()
+        #expect(type([.letter, .capital], every: 0.004, in: adapter) == ["insert 你好", "hide"])
+        #expect(type([.enter], every: 0.004, in: adapter) == ["wait", "pause 16", "wait"])
     }
 
     /// Terminals wait for the text themselves when Shift goes down.

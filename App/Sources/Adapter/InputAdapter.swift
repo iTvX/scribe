@@ -319,14 +319,15 @@ final class InputAdapter {
             // Rime sees for itself that it was no tap.
             tap = nil
             let result = session.handle(key)
+            if !result.handled {
+                // First, since what this key commits reaches the page with it.
+                passOn(to: client)
+            }
             let waits = result.handled && mustWait(result.actions, typedWith: input, in: client)
             if waits {
                 lastCommit = (uptime(), client.selectedRange)
             }
             apply(result.actions, to: client, commitWaits: waits)
-            if !result.handled {
-                passOn(to: client)
-            }
             return result.handled
         case .flagsChanged:
             isCapsLockUnconfirmed = false
