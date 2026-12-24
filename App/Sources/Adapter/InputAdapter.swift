@@ -132,6 +132,9 @@ final class InputAdapter {
     /// How long a page may take to deal with text it got; see `passOn`.
     private static let pageDelay: TimeInterval = 0.016
 
+    /// Within what time a page answers that has nothing else to do.
+    private static let idleAnswer: TimeInterval = 0.004
+
     private let session: InputSession
     private let candidates: CandidatePresenting
     private var modifiers: MacModifierFlags = []
@@ -378,7 +381,9 @@ final class InputAdapter {
             return
         }
         client.waitForPage()
-        if isQueued || uptime() - start > Self.pageDelay, uptime() - start < 1 {
+        // A busy page can answer between two pieces of work, before it reads
+        // the text.
+        if isQueued || uptime() - start > Self.idleAnswer, uptime() - start < 1 {
             pause(Self.pageDelay)
             client.waitForPage()
         }

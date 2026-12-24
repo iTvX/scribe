@@ -109,9 +109,11 @@ import Testing
         #expect(type([.enter], every: 0.004, in: adapter) == ["insert ，", "wait", "pause 16", "wait"])
     }
 
-    /// A page that was busy still has to read the text. Chromium gives up
-    /// after 1.5 seconds.
-    @Test(arguments: [(0.01, ["wait"]), (0.1, ["wait", "pause 16", "wait"]), (1.5, ["wait"])])
+    /// A page that was busy still has to read the text, however short the
+    /// rest of its work was. Chromium gives up after 1.5 seconds.
+    @Test(arguments: [
+        (0.0035, ["wait"]), (0.005, ["wait", "pause 16", "wait"]), (0.1, ["wait", "pause 16", "wait"]), (1.5, ["wait"]),
+    ])
     func onlyAPageThatWasBusyGetsMoreTime(answer: TimeInterval, calls: [String]) {
         log.onWait = { clock.time += answer }
         #expect(type([.comma, .enter], every: 0.1, in: adapter()) == calls)
