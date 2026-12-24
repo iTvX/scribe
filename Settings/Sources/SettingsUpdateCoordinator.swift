@@ -16,7 +16,9 @@ final class SettingsUpdateCoordinator {
     static let receiverGrace: TimeInterval = 5
     /// A draft nobody has touched for this long is dropped instead of restored.
     static let draftLifetime: TimeInterval = 7 * 24 * 60 * 60
-    static let restoredMessage = "已恢复上次关闭时没有保存的修改，请检查后保存；不需要的话点「撤销修改」。"
+    /// The age of a draft counts from here, so that one this window said it
+    /// kept stays however long the window is open.
+    private var openedAt = Date.distantPast
     private var timer: Timer?
     private var installObserver: NSObjectProtocol?
     private var outgoing: UUID?
@@ -26,10 +28,13 @@ final class SettingsUpdateCoordinator {
     private var incomingCreatedAt: Date?
     private var recovery: UUID?
     private var deadline = Date.distantFuture
+    /// The new version there was at the last tick: one that is still being
+    /// installed may change until the next.
     private var candidate: SettingsManifest?
     private var failedBuild: String?
     private(set) var isQuitting = false
     private var started = false
+    private var isRegistered = false
 
     init(runtime: any SettingsUpdateRuntime, store: SettingsHandoffStore, session: SettingsSession,
          defaults: DefaultsModel, looks: LooksModel, importer: ImportModel) {
@@ -47,49 +52,22 @@ final class SettingsUpdateCoordinator {
     func start(token: UUID? = nil, scheduled: Bool = true, now: Date = .now) -> Bool {
         guard !started else { return true }
         started = true
-        var restored = false
-        do {
-            try store.register(SettingsLease(process: runtime.process, build: runtime.loadedBuild))
-            if let token {
-                session.isFrozen = true
-                let record = try store.read(token)
-                guard record.targetBuild == runtime.loadedBuild, record.phase == .waiting else {
-                    throw SettingsHandoffError.incompatibleVersion
-                }
-                try restore(record.draft)
-                guard try store.transition(token, from: .waiting, to: .ready, receiver: runtime.process) else {
-                    throw SettingsHandoffError.invalidRecord
-                }
-                incoming = token
-                incomingSource = record.source
-                incomingCreatedAt = record.createdAt
-                deadline = record.createdAt.addingTimeInterval(timeout + Self.receiverGrace)
-                session.updateMessage = "正在接续未保存的修改…"
-                restored = true
-            } else if let record = try orphanedDraft(now: now) {
-                // A previous window quit with unsaved edits, or a receiver or source
-                // crashed. Claim the archive before enabling input, so a second
-                // launch cannot recover it concurrently.
-                try restore(record.draft)
-                guard try store.claim(record, by: runtime.process) else {
-                    isQuitting = true
-                    runtime.quit()
-                    return true
-                }
-                recovery = record.token
-                session.updateMessage = Self.restoredMessage
-                restored = true
-            }
-        } catch {
-            session.updateMessage = "无法接续设置，原窗口和草稿已保留。"
-            if token != nil {
+        openedAt = now
+        register()
+        let restored: Bool
+        if let token {
+            session.isFrozen = true
+            do { try receive(token) }
+            catch {
+                // The window that sent them keeps the edits.
                 isQuitting = true
                 runtime.quit()
-                return true
             }
-            // No private store means no automatic restart, not lost edits.
-            session.canRetryUpdate = true
+            restored = true
+        } else {
+            restored = recoverDraft()
         }
+        guard !isQuitting else { return true }
         if scheduled {
             installObserver = DistributedNotificationCenter.default().addObserver(
                 forName: Notification.Name(SettingsInstallationBridge.completedNotification),
@@ -104,8 +82,36 @@ final class SettingsUpdateCoordinator {
         return restored
     }
 
+    /// Tells the installer that this window hands over by itself. Without the
+    /// lease it takes it for an old one and opens a second window.
+    private func register() {
+        guard !isRegistered else { return }
+        isRegistered = (try? store.register(SettingsLease(process: runtime.process, build: runtime.loadedBuild))) != nil
+    }
+
+    /// Shows the edits another window hands over, frozen until that one has
+    /// let go of them.
+    private func receive(_ token: UUID) throws {
+        let record = try store.read(token)
+        guard record.targetBuild == runtime.loadedBuild, record.phase == .waiting else {
+            throw SettingsHandoffError.incompatibleVersion
+        }
+        try restore(record.draft)
+        guard try store.transition(token, from: .waiting, to: .ready, receiver: runtime.process) else {
+            throw SettingsHandoffError.invalidRecord
+        }
+        incoming = token
+        incomingSource = record.source
+        incomingCreatedAt = record.createdAt
+        deadline = record.createdAt.addingTimeInterval(timeout + Self.receiverGrace)
+        session.say(hasUnsavedEdits ? .receiving : .switching)
+    }
+
     func tick(now: Date = .now) {
         guard !isQuitting else { return }
+        session.end { $0.end <= now }
+        let closed = session.legacyPIDs.filter { !runtime.isLegacyOpen($0) }
+        if !closed.isEmpty { session.legacyPIDs.removeAll(where: closed.contains) }
         do {
             if let incoming {
                 // The sender gave up and took its edits back.
@@ -117,8 +123,7 @@ final class SettingsUpdateCoordinator {
                 } else if record.phase == .committed {
                     self.incoming = nil
                     recovery = incoming
-                    session.isFrozen = false
-                    session.updateMessage = "已切换到新版设置，未保存的修改已保留。"
+                    finishSwitch(now: now)
                 } else if record.phase == .ready && !runtime.isAlive(record.source) {
                     // The old window went after the receipt: whether it gave
                     // the handoff up or left newer edits decides.
@@ -139,47 +144,54 @@ final class SettingsUpdateCoordinator {
                     runtime.quit()
                 } else if record.phase == .ready || now >= deadline {
                     failOutgoing()
+                } else {
+                    // The record can be read, maybe again.
+                    session.say(.switching)
                 }
                 return
             }
-            try checkpoint()
-            guard let installed = runtime.installed, installed.identifier == runtime.identifier,
-                  installed.build != runtime.loadedBuild, installed.protocolVersion == 1,
-                  installed.build != failedBuild else { candidate = nil; return }
-            guard candidate == installed else { candidate = installed; return }
-            guard !isBusy, runtime.flushEditing() else {
-                session.updateMessage = "新版已准备好，当前操作结束后会自动切换，修改会保留。"
-                return
-            }
-            begin(installed, now: now)
         } catch {
             if outgoing != nil {
                 // Reading a receipt failed: never assume the new process owns it.
                 // Keep the old draft frozen until cancellation can be recorded,
                 // or until the deadline: the new window gives up by then too.
                 guard now < deadline else { return abandonOutgoing() }
-                session.updateMessage = "暂时无法确认新版已接收修改，草稿仍保留。正在重试…"
-            } else if incoming != nil {
-                guard now >= deadline else { return }
+                session.say(.unconfirmed)
+            } else if now >= deadline {
                 abandonIncoming(now: now)
-            } else {
-                session.updateMessage = "暂时无法保留更新草稿，当前窗口继续可用。"
-                session.canRetryUpdate = true
             }
+            return
         }
+        register()
+        // Another window may have restored the draft, or there never was one.
+        if session.says(.restore), (try? orphanedDraft() == nil) == true { session.end(.restore) }
+        let isBackedUp = checkpoint()
+        let last = candidate
+        candidate = runtime.installed.flatMap { installed in
+            installed.identifier == runtime.identifier && installed.build != runtime.loadedBuild && installed.protocolVersion == 1
+                ? installed : nil
+        }
+        guard let installed = candidate else {
+            // Gone again. If it comes back, it was installed once more.
+            failedBuild = nil
+            session.end(.newVersion)
+            return
+        }
+        guard installed == last, installed.build != failedBuild, isBackedUp else { return }
+        guard !isBusy, runtime.flushEditing() else { return session.say(.waiting) }
+        begin(installed, now: now)
     }
 
     var isBusy: Bool { importer.handoffBlocked || session.isRecordingShortcut || runtime.interactionBlocked }
 
     private func begin(_ installed: SettingsManifest, now: Date) {
         session.isFrozen = true
-        session.canRetryUpdate = false
         do {
             let record = SettingsHandoff(source: runtime.process, targetBuild: installed.build, draft: snapshot())
             try store.create(record)
             outgoing = record.token
             deadline = now.addingTimeInterval(timeout)
-            session.updateMessage = "正在切换到新版设置…"
+            session.say(.switching)
             Task {
                 do { try await runtime.launch(token: record.token) }
                 catch {
@@ -190,8 +202,7 @@ final class SettingsUpdateCoordinator {
         } catch {
             session.isFrozen = false
             failedBuild = installed.build
-            session.canRetryUpdate = true
-            session.updateMessage = "无法暂存修改，当前窗口已保留。请稍后重试更新切换。"
+            session.say(.notStaged)
         }
     }
 
@@ -210,10 +221,9 @@ final class SettingsUpdateCoordinator {
             failedBuild = record.targetBuild
             outgoing = nil
             session.isFrozen = false
-            session.canRetryUpdate = true
-            session.updateMessage = "新版暂时未能接收修改，当前窗口和草稿已保留。"
+            session.say(.notReceived)
         } catch {
-            session.updateMessage = "暂时无法确认交接状态，草稿已保留。正在重试…"
+            session.say(.unconfirmed)
         }
     }
 
@@ -227,8 +237,14 @@ final class SettingsUpdateCoordinator {
         outgoing = nil
         failedBuild = candidate?.build
         session.isFrozen = false
-        session.canRetryUpdate = true
-        session.updateMessage = "无法确认新版是否接收了修改，当前窗口和草稿已保留。"
+        session.say(.notConfirmed)
+    }
+
+    /// This is the only window now, with the edits of the one before.
+    private func finishSwitch(now: Date) {
+        session.isFrozen = false
+        session.end(.newVersion)
+        session.say(hasUnsavedEdits ? .keptEdits : .switched(now: now))
     }
 
     /// The receiving side of a handoff that will not complete. While the
@@ -248,7 +264,7 @@ final class SettingsUpdateCoordinator {
         incoming = nil
         incomingSource = nil
         var newer: SettingsHandoff?
-        if let orphan = try? orphanedDraft(now: now), orphan.createdAt > (incomingCreatedAt ?? .distantPast) {
+        if let orphan = try? orphanedDraft(), orphan.createdAt > (incomingCreatedAt ?? .distantPast) {
             newer = orphan
         }
         guard abandoned || newer != nil else {
@@ -262,40 +278,26 @@ final class SettingsUpdateCoordinator {
             } else {
                 try? store.remove(token)
             }
-            session.isFrozen = false
-            session.updateMessage = "已切换到新版设置，未保存的修改已保留。"
+            finishSwitch(now: now)
             return
         }
         // Drop the stale copy, here and in the store, where it would come
         // back as a draft: show what the files hold.
+        let hadEdits = hasUnsavedEdits
         try? store.remove(token)
-        defaults.load()
-        looks.load(activeSchema: defaults.activeSchema, schemaName: defaults.activeSchema.map { defaults.name(ofSchema: $0) })
-        do {
-            if let newer {
-                try restore(newer.draft)
-                guard try store.claim(newer, by: runtime.process) else {
-                    isQuitting = true
-                    runtime.quit()
-                    return
-                }
-                recovery = newer.token
-                session.updateMessage = Self.restoredMessage
-            } else {
-                session.updateMessage = "旧窗口已经收回未保存的修改，这里显示的是文件里现在的设置。"
-            }
-        } catch {
-            defaults.load()
-            looks.load(activeSchema: defaults.activeSchema, schemaName: defaults.activeSchema.map { defaults.name(ofSchema: $0) })
-            session.updateMessage = "无法接续设置，这里显示的是文件里现在的设置。"
+        load()
+        session.end(.newVersion)
+        if newer != nil {
+            recoverDraft()
+        } else {
+            session.say(hadEdits ? .editsTakenBack(now: now) : .switched(now: now))
         }
-        session.isFrozen = false
+        if !isQuitting { session.isFrozen = false }
     }
 
+    /// Also after an installation: a version that failed may work now.
     func retry() {
         failedBuild = nil
-        candidate = nil
-        session.canRetryUpdate = false
         tick()
     }
 
@@ -310,7 +312,7 @@ final class SettingsUpdateCoordinator {
         _ = runtime.flushEditing()
         do { try keepDraft() }
         catch {
-            session.updateMessage = "草稿备份未完成，窗口已保留。请保存修改后再关闭。"
+            session.say(.noBackup)
             return false
         }
         timer?.invalidate()
@@ -327,15 +329,71 @@ final class SettingsUpdateCoordinator {
         try draft.restore(defaults: defaults, looks: looks, importer: importer, session: session)
     }
 
-    private func checkpoint() throws {
-        if let recovery {
+    /// What the pages mark as unsaved. Nobody can save or revert a typed
+    /// recipe or the message of a failed import, so nothing waits for them.
+    private var hasUnsavedEdits: Bool {
+        defaults.hasEdits(.schemas) || defaults.hasEdits(.shortcuts) || looks.hasEdits
+    }
+
+    /// Shows what the files hold.
+    private func load() {
+        defaults.load()
+        looks.load(activeSchema: defaults.activeSchema, schemaName: defaults.activeSchema.map { defaults.name(ofSchema: $0) })
+    }
+
+    /// Restores what a window left that quit with unsaved edits, or crashed
+    /// during an update. Only for pages without unsaved edits. Returns false
+    /// if there is nothing, or if that fails.
+    @discardableResult
+    private func recoverDraft() -> Bool {
+        do {
+            guard let record = try orphanedDraft() else {
+                session.end(.restore)
+                return false
+            }
+            try restore(record.draft)
+            // Claimed before anybody can edit it, so a second launch cannot
+            // recover it concurrently.
+            guard try store.claim(record, by: runtime.process) else {
+                isQuitting = true
+                runtime.quit()
+                return true
+            }
+            recovery = record.token
+            if hasUnsavedEdits { session.say(.restoredEdits) }
+            return true
+        } catch {
+            // Not claimed, so not to be edited here.
+            if hasUnsavedEdits { load() }
+            session.say(.notRestored)
+            return false
+        }
+    }
+
+    /// Brings the backup of this window up to date, if it keeps one, and ends
+    /// the messages about unsaved edits when none are left. Returns false
+    /// while there are some and the backup fails.
+    private func checkpoint() -> Bool {
+        let hasEdits = hasUnsavedEdits
+        if !hasEdits {
+            session.end(.edits)
+            session.end(.backup)
+        }
+        // After a refused quit there is none, and it is still to be written.
+        guard recovery != nil || session.says(.backup) else { return true }
+        do {
             let draft = snapshot()
-            if draft.hasPendingChanges { try store.checkpoint(recovery, draft: draft) }
-            else {
+            if draft.hasPendingChanges {
+                try write(draft)
+            } else if let recovery {
                 try store.remove(recovery)
                 self.recovery = nil
-                if session.updateMessage == Self.restoredMessage { session.updateMessage = nil }
             }
+            session.end(.backup)
+            return true
+        } catch {
+            if hasEdits { session.say(.noBackup) }
+            return !hasEdits
         }
     }
 
@@ -344,26 +402,35 @@ final class SettingsUpdateCoordinator {
     /// the edits the pages mark as unsaved count: an import error or an old
     /// window from before an update is not worth bringing back.
     private func keepDraft() throws {
+        guard hasUnsavedEdits else {
+            // Nothing to lose, so nothing to refuse a quit for.
+            if let recovery { try? store.remove(recovery) }
+            recovery = nil
+            return
+        }
         var draft = snapshot()
         draft.importFailure = nil
         draft.legacyPIDs = nil
-        let hasEdits = draft.defaults != nil || draft.looks != nil
-        if let recovery {
-            if hasEdits { try store.checkpoint(recovery, draft: draft) }
-            else { try store.remove(recovery); self.recovery = nil }
-        } else if hasEdits {
-            let record = SettingsHandoff(source: runtime.process, targetBuild: runtime.loadedBuild,
-                                         phase: .cancelled, draft: draft)
-            try store.create(record)
-            // Ours until this process is gone, so a quit that does not happen
-            // updates this draft instead of leaving a second one.
-            recovery = record.token
-        }
+        try write(draft)
+    }
+
+    /// Writes the backup to the record of this window, or to a new one if
+    /// there is none yet or somebody deleted it.
+    private func write(_ draft: SettingsDraft) throws {
+        let old = recovery
+        if let old, (try? store.checkpoint(old, draft: draft)) != nil { return }
+        let record = SettingsHandoff(source: runtime.process, targetBuild: runtime.loadedBuild,
+                                     phase: .cancelled, draft: draft)
+        try store.create(record)
+        // Ours until this process is gone, so a quit that does not happen
+        // updates this draft instead of leaving a second one.
+        recovery = record.token
+        if let old { try? store.remove(old) }
     }
 
     /// The newest draft for this user directory whose windows are all gone.
     /// Ones untouched for `draftLifetime` are deleted instead.
-    private func orphanedDraft(now: Date) throws -> SettingsHandoff? {
+    private func orphanedDraft() throws -> SettingsHandoff? {
         let directory = defaults.directories.user.standardizedFileURL
         var orphans = try store.records().filter {
             $0.draft.userDirectory == directory
@@ -374,7 +441,7 @@ final class SettingsUpdateCoordinator {
         let abandoned = orphans.filter { store.isAbandoned($0.token) }
         for record in abandoned { try? store.discard(record) }
         orphans.removeAll { record in abandoned.contains { $0.token == record.token } }
-        let isStale = { (record: SettingsHandoff) in now.timeIntervalSince(record.createdAt) > Self.draftLifetime }
+        let isStale = { [openedAt] (record: SettingsHandoff) in openedAt.timeIntervalSince(record.createdAt) > Self.draftLifetime }
         for record in orphans where isStale(record) { try? store.discard(record) }
         return orphans.first { !isStale($0) }
     }

@@ -8,9 +8,32 @@ final class SettingsSession {
     var recipe = ""
     var isRecordingShortcut = false
     var isFrozen = false
-    var updateMessage: String?
-    var canRetryUpdate = false
+    /// The windows that are open of a version that cannot hand over its edits.
     var legacyPIDs: [Int32] = []
+    /// What holds now, the newest last, one message per subject.
+    private(set) var notices: [UpdateNotice] = []
+
+    /// What the banner shows: the newest message. An older one that still
+    /// holds shows again after it.
+    var notice: UpdateNotice? { notices.last ?? (legacyPIDs.isEmpty ? nil : .oldWindow) }
+
+    func says(_ subject: UpdateNotice.Subject) -> Bool { notices.contains { $0.subject == subject } }
+
+    /// Takes the place of an earlier message about the same subject. One that
+    /// is only said again stays where it is, below newer ones.
+    func say(_ notice: UpdateNotice) {
+        guard !notices.contains(notice) else { return }
+        notices.removeAll { $0.subject == notice.subject }
+        notices.append(notice)
+    }
+
+    func end(_ subject: UpdateNotice.Subject) { end { $0.subject == subject } }
+
+    /// Asked every second, so it must not touch the list, and with it the
+    /// window, for nothing.
+    func end(_ isOver: (UpdateNotice) -> Bool) {
+        if notices.contains(where: isOver) { notices.removeAll(where: isOver) }
+    }
 }
 
 struct DefaultsDraft: Codable, Equatable {
@@ -87,7 +110,8 @@ struct SettingsDraft: Codable, Equatable {
         if let draft = self.looks { try looks.restore(draft) }
         session.selection = page
         session.recipe = recipe
-        session.legacyPIDs = legacyPIDs ?? []
+        // Those this window was opened for stay open whatever it restores.
+        session.legacyPIDs += (legacyPIDs ?? []).filter { !session.legacyPIDs.contains($0) }
         importer.source = importSource
         importer.restoreFailure(importFailure)
     }

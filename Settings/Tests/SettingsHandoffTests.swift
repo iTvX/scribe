@@ -256,7 +256,7 @@ struct SettingsHandoffTests {
         source.tick(); source.tick()
         for _ in 0..<4 { await Task.yield() }
         #expect(!old.session.isFrozen)
-        #expect(old.session.canRetryUpdate)
+        #expect(old.session.notice?.offersRetry == true)
         #expect(old.looks.fieldDrafts["appearance/candidate_format"]?.text == "[candidate] ")
         source.tick(); source.tick()
         #expect(runtime.launched.count == 1)
@@ -546,7 +546,7 @@ struct SettingsHandoffTests {
         #expect(new.defaults.pageSize == 9)
         #expect(new.looks.hasEdits)
         #expect(new.session.selection == .looks)
-        #expect(new.session.updateMessage == SettingsUpdateCoordinator.restoredMessage)
+        #expect(new.session.notice == .restoredEdits)
         #expect(new.importer.failureMessage == nil)
         #expect(new.session.legacyPIDs.isEmpty)
         #expect(!new.session.isFrozen)
@@ -566,7 +566,7 @@ struct SettingsHandoffTests {
         third.looks.revert()
         reopened.tick()
         #expect(try f.store.records().isEmpty)
-        #expect(third.session.updateMessage == nil)
+        #expect(third.session.notice == nil)
     }
 
     @Test func quittingWithoutPageEditsKeepsNothing() throws {
@@ -580,7 +580,7 @@ struct SettingsHandoffTests {
         #expect(try f.store.records().isEmpty)
         let next = f.models()
         #expect(!f.coordinator(next, FakeRuntime(pid: 200)).start(scheduled: false))
-        #expect(next.session.updateMessage == nil)
+        #expect(next.session.notice == nil)
     }
 
     @Test func draftsUntouchedForAWeekAreDropped() throws {
@@ -742,7 +742,7 @@ struct SettingsHandoffTests {
     }
 }
 
-@MainActor private final class FakeRuntime: SettingsUpdateRuntime {
+@MainActor final class FakeRuntime: SettingsUpdateRuntime {
     var process: SettingsProcess
     var loadedBuild: String
     let identifier = "test.settings"
@@ -750,6 +750,8 @@ struct SettingsHandoffTests {
     var interactionBlocked = false
     var canFlush = true
     var living: [SettingsProcess]
+    /// The windows of a version without handoff that are open.
+    var legacy: [Int32] = []
     var launched: [UUID] = []
     var launchError = false
     var quitCount = 0
@@ -765,10 +767,11 @@ struct SettingsHandoffTests {
         if launchError { throw SettingsHandoffError.launchFailed }
     }
     func quit() { quitCount += 1 }
+    func isLegacyOpen(_ pid: Int32) -> Bool { legacy.contains(pid) }
     func showLegacy(_ pids: [Int32]) {}
 }
 
-@MainActor private final class Fixture {
+@MainActor final class Fixture {
     let root = FileManager.default.temporaryDirectory.appending(path: "scribe-handoff-\(UUID().uuidString).noindex")
     let user: URL
     let store: SettingsHandoffStore
@@ -794,7 +797,16 @@ struct SettingsHandoffTests {
         directories = SettingsDirectories(defaults: preferences)
         preferences.removePersistentDomain(forName: suite)
     }
-    deinit { try? FileManager.default.removeItem(at: root) }
+    deinit {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.root.path)
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// 0o755 makes the store unusable, 0o500 one that can only be read.
+    func setStore(_ permissions: Int) throws {
+        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: store.root.path)
+    }
+
     @MainActor struct Models {
         let defaults: DefaultsModel
         let looks: LooksModel
