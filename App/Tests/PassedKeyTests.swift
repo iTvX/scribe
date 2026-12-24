@@ -34,7 +34,7 @@ import Testing
     }
 
     enum Key {
-        case comma, letter, capital, space, enter, command, shift
+        case comma, letter, capital, space, enter, paste, command, shift
 
         var input: KeyInput {
             switch self {
@@ -43,6 +43,7 @@ import Testing
             case .capital: down("N", code: 45, flags: .shift)
             case .space: down(" ", code: 49)
             case .enter: down("\r", code: 36)
+            case .paste: down("v", code: 9, flags: .command)
             case .command: flags(.command, code: 55)
             case .shift: flags(.shift, code: 56)
             }
@@ -124,10 +125,25 @@ import Testing
     @Test(arguments: [
         ([Key.comma, .enter], ["insert ，", "wait", "pause 16", "wait"]),
         ([.comma, .command], ["insert ，", "wait", "pause 16", "wait"]),
+        // Tools that type can leave out the key for Command.
+        ([.comma, .paste], ["insert ，", "wait", "pause 16", "wait"]),
         ([.letter, .space, .enter], ["wait", "pause 16", "wait"]),
     ])
     func keysThatComeAtOnceGiveThePageTime(keys: [Key], calls: [String]) {
         #expect(type(keys, every: 0.004, in: adapter()) == calls)
+    }
+
+    /// Hardly anybody types as fast as keys that queued up.
+    @Test(arguments: [[Key.comma, .enter], [.letter, .space, .enter]])
+    func keysAtAnOrdinarySpeedDoNotWait(keys: [Key]) {
+        #expect(type(keys, every: 0.03, in: adapter()) == ["wait", "pause 16", "wait"])
+        #expect(type(keys, every: 0.04, in: adapter()).isEmpty)
+    }
+
+    @Test func theLastTextCounts() {
+        let adapter = adapter()
+        _ = type([.letter, .space, .letter], every: 0.1, in: adapter)
+        #expect(type([.space, .enter], every: 0.004, in: adapter) == ["wait", "pause 16", "wait"])
     }
 
     /// Chromium gives the page both at once, so there is nothing to wait for.

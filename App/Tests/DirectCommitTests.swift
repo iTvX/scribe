@@ -184,12 +184,19 @@ import Testing
     }
 
     /// The second comma has to wait for the end of its own key.
-    @Test func aCommitDuringTheQuestionWaitsItsOwnTime() {
+    @Test(arguments: [false, true])
+    func aCommitDuringTheQuestionWaitsItsOwnTime(isAboutTheSelection: Bool) {
         let adapter = adapter(for: .chromiumApp)
         _ = adapter.handle(comma, client: log)
-        log.onQuestion = {
+        let key = {
             log.onQuestion = nil
+            log.onSelectionQuestion = nil
             _ = adapter.handle(comma, client: log)
+        }
+        if isAboutTheSelection {
+            log.onSelectionQuestion = key
+        } else {
+            log.onQuestion = key
         }
         keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，", "mark ，|1"])

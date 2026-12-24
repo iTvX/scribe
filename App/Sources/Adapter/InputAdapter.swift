@@ -372,7 +372,7 @@ final class InputAdapter {
         lastCommit = nil
         guard engine(client.bundleIdentifier) != .other else { return }
         let start = uptime()
-        // Nobody types that fast.
+        // Hardly anybody types that fast.
         let isQueued = start - commit.time < 2 * Self.pageDelay
         guard isQueued || commit.selection.map({ $0 == client.selectedRange }) ?? false else { return }
         client.waitForPage()
