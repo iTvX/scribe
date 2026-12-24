@@ -2,15 +2,10 @@ import Foundation
 import Testing
 
 @Suite struct UpdateScheduleTests {
-    private func schedule() throws -> UpdateSchedule {
-        let suite = "scribe.update-schedule.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        return UpdateSchedule(defaults: defaults)
-    }
+    let temporary = TemporaryDefaults()
+    var schedule: UpdateSchedule { UpdateSchedule(defaults: temporary.defaults) }
 
-    @Test func dueOncePerDay() throws {
-        let schedule = try schedule()
+    @Test func dueOncePerDay() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(schedule.isDue(now: start))
         schedule.recordProbe(at: start)
@@ -20,8 +15,7 @@ import Testing
     }
 
     /// A clock set back must not put the next look off for days.
-    @Test func dueWhenTheClockWentBack() throws {
-        let schedule = try schedule()
+    @Test func dueWhenTheClockWentBack() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         schedule.recordProbe(at: start)
         #expect(schedule.isDue(now: start.addingTimeInterval(-60)))

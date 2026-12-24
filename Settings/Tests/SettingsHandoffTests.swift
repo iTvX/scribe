@@ -790,12 +790,10 @@ struct SettingsHandoffTests {
         try FileManager.default.createDirectory(at: user, withIntermediateDirectories: true)
         originalLooks = Data("patch:\n  appearance/theme: native\n  appearance/status_message: long\n".utf8)
         try originalLooks.write(to: user.appending(path: "scribe.custom.yaml"))
-        let suite = "scribe.handoff.tests.\(UUID().uuidString)"
-        preferences = try #require(UserDefaults(suiteName: suite))
+        preferences = try testPreferences(in: root)
         preferences.set(user.path, forKey: "ScribeUserDirectory")
         preferences.set(shared.path, forKey: "ScribeSharedDirectory")
         directories = SettingsDirectories(defaults: preferences)
-        preferences.removePersistentDomain(forName: suite)
     }
     deinit {
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.root.path)
