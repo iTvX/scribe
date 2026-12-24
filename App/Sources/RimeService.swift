@@ -559,9 +559,8 @@ final class RimeService {
 
     /// macOS 26 does not deactivate Scribe when another process switches the
     /// input source, as tools such as macism do (rime/squirrel#1140). Commit
-    /// what was typed then, as deactivating would.
-    private func inputSourceChanged() {
-        let isScribeCurrent = InputSourceInstaller(system: CarbonInputSources()).isScribeCurrent
+    /// what was typed then, as deactivating would. Tests say what is current.
+    func inputSourceChanged(isScribeCurrent: Bool = InputSourceInstaller(system: CarbonInputSources()).isScribeCurrent) {
         modeStatusItem.isScribeCurrent = isScribeCurrent
         guard !isScribeCurrent else { return }
         activeAdapter?.finishComposition()

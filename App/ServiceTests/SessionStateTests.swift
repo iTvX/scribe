@@ -59,10 +59,11 @@ extension RecoveryTests {
         #expect(a.text.commits.isEmpty)
     }
 
-    /// Deploy drops every session; what the active client was composing is
-    /// committed first, as losing focus would, instead of staying marked in
-    /// the client and the window with nothing behind it.
-    @Test func aReloadCommitsTheActiveCompositionAndClearsTheWindow() throws {
+    /// A deploy or a sync drops every session; what the active client was
+    /// composing is committed first, as losing focus would, instead of
+    /// staying marked in the client and the window with nothing behind it.
+    @Test(arguments: ["reload", "sync"])
+    func droppingSessionsCommitsTheActiveCompositionAndClearsTheWindow(task: String) throws {
         let fixture = try SessionFixture()
         defer { fixture.close() }
         let a = try fixture.makeClient(schema: "scribe_test")
@@ -71,8 +72,7 @@ extension RecoveryTests {
         #expect(a.text.marked.text == "　")
         #expect(fixture.panel.visible)
 
-        fixture.service.reload()
-        fixture.engine.joinMaintenance()
+        fixture.dropSessions(by: task)
 
         #expect(a.text.commits == ["n"])
         #expect(a.text.marked.text.isEmpty)
@@ -92,12 +92,11 @@ extension RecoveryTests {
         let clients = try (0..<4).map { index in
             try fixture.makeClient(schema: "scribe_test", bundleID: "example.App\(index)")
         }
-        if task == "reload" {
-            fixture.service.reload()
-        } else {
-            #expect(fixture.service.startSync())
-        }
-        fixture.engine.joinMaintenance()
+        let generation = fixture.engine.sessionGeneration
+        fixture.dropSessions(by: task)
+        // What keeps them apart. The rest of this test also passes without it
+        // when librime happens not to give an old ID out again.
+        #expect(fixture.engine.sessionGeneration > generation)
 
         // Only the last client types after the sync.
         let last = try #require(clients.last)
@@ -109,6 +108,31 @@ extension RecoveryTests {
         }
         #expect(fixture.engine.sessionExists(lastSession))
         #expect(fixture.engine.input(in: lastSession) == "n")
+    }
+
+    /// When another process switches the input source away, macOS 26 does not
+    /// deactivate Scribe, so the change itself has to commit what was typed.
+    @Test func switchingTheInputSourceAwayCommitsTheComposition() throws {
+        let fixture = try SessionFixture()
+        defer { fixture.close() }
+        let a = try fixture.makeClient(schema: "scribe_test")
+        fixture.activate(a)
+        fixture.type("n", into: a)
+        // From one of Scribe's modes to the other.
+        fixture.service.inputSourceChanged(isScribeCurrent: true)
+        #expect(a.text.commits.isEmpty)
+        #expect(fixture.panel.visible)
+
+        fixture.service.inputSourceChanged(isScribeCurrent: false)
+
+        #expect(a.text.commits == ["n"])
+        #expect(a.text.marked.text.isEmpty)
+        #expect(!fixture.panel.visible)
+        #expect(fixture.panel.delegate == nil)
+        #expect(!fixture.status.isScribeCurrent)
+        // The deactivation may still come.
+        a.adapter.deactivate(client: a.text)
+        #expect(a.text.commits == ["n"])
     }
 
     /// Another app can cancel a logout after Scribe closed librime for it;
@@ -723,6 +747,16 @@ extension RecoveryTests {
         #expect(!client.adapter.handle(KeyInput(kind: .flagsChanged, keyCode: keyCode, characters: nil,
                                                 charactersIgnoringModifiers: nil, flags: flags, timestamp: time),
                                        client: client.text))
+    }
+
+    /// Drops every session, as 重新部署 and 同步用户数据 do.
+    func dropSessions(by task: String) {
+        if task == "reload" {
+            service.reload()
+        } else {
+            #expect(service.startSync())
+        }
+        engine.joinMaintenance()
     }
 
     func tapShift(in client: Client) {
