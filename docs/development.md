@@ -150,15 +150,15 @@ gh variable set CI_RUNNER --body github -R iTvX/scribe
 gh variable set CI_RUNNER --body self-hosted -R iTvX/scribe
 ```
 
-runner 装在 `~/actions-runner-scribe-ci`，只登记在 iTvX/scribe 这一个仓库，以 Max 的用户身份作为 LaunchAgent 运行。
+runner 装在 `/Users/ci/actions-runners/scribe-ci`，只登记在 iTvX/scribe 这一个仓库，作为服务以单独的用户 `ci` 的身份运行。`ci` 不是管理员，它的目录 Max 自己的用户读不了，要看就得用 `sudo`。
 
-工作流里的分流挡不住别人：pull_request 用的是 PR 自己的工作流文件，fork 来的 PR 可以把 `runs-on` 改成 Mac mini 的标签。所以 runner 本身在每个任务开始前运行关卡脚本 `~/.config/actions-runner-gate/job-started.sh`（runner 的 `.env` 里的 `ACTIONS_RUNNER_HOOK_JOB_STARTED`），这一步在工作流之外。下面几条都满足才放行，否则任务在第一步之前就失败：
+工作流里的分流挡不住别人：pull_request 用的是 PR 自己的工作流文件，fork 来的 PR 可以把 `runs-on` 改成 Mac mini 的标签。所以 runner 本身在每个任务开始前运行关卡脚本 `/Library/CI-Runners/gate/job-started.sh`（属于 root，任务改不了；runner 的 `.env` 里的 `ACTIONS_RUNNER_HOOK_JOB_STARTED`），这一步在工作流之外。下面几条都满足才放行，否则任务在第一步之前就失败：
 
 - 仓库在 `RUNNER_GATE_REPOS` 里（这台 runner 是 `iTvX/scribe`）；
 - `GITHUB_ACTOR` 和 `GITHUB_TRIGGERING_ACTOR` 都是 `iTvX`；
 - 事件是 push（分支或标签）、workflow_dispatch 或 release，或者是 head 仓库就是本仓库的 pull_request。pull_request_target 和其他事件一律拒绝。
 
-每次判断都记在 `~/.config/actions-runner-gate/scribe-ci.log`。脚本不在任何仓库里。任务以 Max 的用户身份运行，所以它挡的是别人的任务，不是 Max 自己的代码。此外，仓库设置里 fork PR 的工作流都要 Max 批准（`all_external_contributors`，最严的一档）。
+每次判断都记在 `ci` 用户的 `~/Library/Logs/CI Runners/gate.log`，runner 的 `.env` 里设了 `RUNNER_GATE_LOG` 时记在那里。脚本不在任何仓库里。它挡的是别人的任务，不是 Max 自己的代码。此外，仓库设置里 fork PR 的工作流都要 Max 批准（`all_external_contributors`，最严的一档）。
 
 在 Mac mini 上，任务不改动工作目录以外的东西：
 
@@ -168,7 +168,7 @@ runner 装在 `~/actions-runner-scribe-ci`，只登记在 iTvX/scribe 这一个�
 - 不安装、不登记、不启用输入法，不碰钥匙串；appcast 演练用的是临时目录里的一次性密钥；
 - 任务结束时，把构建出来的 app 从 LaunchServices 里注销（`Scripts/ci-forget-built-apps.sh`）。
 
-发布（`release.yml`）跑在同一台 Mac mini 上的另一个 runner（标签 `scribe-release`）上，签名用的钥匙串在那里。
+发布（`release.yml`）跑在同一台 Mac mini 上的另一个 runner（标签 `scribe-release`）上，属于另一个用户 `ci-release`，签名用的钥匙串在那里。它的关卡脚本是同一目录里的 `release-job-started.sh`，更严：只放行 `v*` 标签，而且标签指向的提交要在 main 上。
 
 ## 打发布包
 
