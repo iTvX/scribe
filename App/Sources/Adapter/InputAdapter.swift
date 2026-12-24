@@ -15,23 +15,14 @@ protocol TextClient {
     func setMarkedText(_ text: MarkedText)
     /// Whether the client still has the marked text, or may have it.
     var hasMarkedText: Bool { get }
-    /// The selected text or the caret. While a page is busy, it stays where it
-    /// was before the last text.
-    var selectedRange: NSRange { get }
+    /// Whether text is selected, which the next text replaces.
+    var hasSelection: Bool { get }
     /// The line and the left edge of a character of the marked text, or of
     /// the caret when nothing is marked.
     func caret(at index: Int) -> CaretFinder.Answer
     /// Returns when the page that shows the text has got all of it, or after
     /// a while.
     func waitForPage()
-}
-
-extension TextClient {
-    /// Whether text is selected, which the next text replaces.
-    var hasSelection: Bool {
-        let range = selectedRange
-        return range.location != NSNotFound && range.length > 0
-    }
 }
 
 /// The candidate window, which every client shares.
@@ -171,9 +162,11 @@ final class InputAdapter {
     /// A commit that waits for the client to end the key event, marked in the
     /// client until then; see `mustWait`.
     private var waitingCommit: WaitingCommit?
-    /// When text was last committed, until the client gets a key itself; and
-    /// the selection before a commit that waited, until the page has moved it.
-    private var lastCommit: (time: TimeInterval, selection: NSRange?)?
+    /// When text last went to the client, and when text last did with nothing
+    /// marked before it. Nil once the client has got a key itself.
+    private var lastCommit: (time: TimeInterval, direct: TimeInterval?)?
+    /// Until when the page is not asked, since it gave no answer; see `passOn`.
+    private var pageRestsUntil: TimeInterval = 0
     /// The time, and how to let some of it go by.
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
@@ -324,9 +317,6 @@ final class InputAdapter {
                 passOn(to: client)
             }
             let waits = result.handled && mustWait(result.actions, typedWith: input, in: client)
-            if waits {
-                lastCommit = (uptime(), client.selectedRange)
-            }
             apply(result.actions, to: client, commitWaits: waits)
             return result.handled
         case .flagsChanged:
@@ -361,11 +351,13 @@ final class InputAdapter {
 
     /// The client gets this key itself.
     ///
-    /// xterm.js reads committed text a moment after it got it, and forgets it
-    /// when a key comes first. They come together when the app was busy and
-    /// the keys queued up, or when the page was. Then the page has to be done
-    /// with the text before it gets the key. It is not asked otherwise: one
-    /// that waits for its app just then would hold up both.
+    /// xterm.js reads composed text a moment after it got it, and forgets it
+    /// when a key comes first. They come together when keys queued up behind
+    /// a busy app, and when the page was busy. Nothing but the page's answer
+    /// tells that it was: Chromium itself moves the caret as if the page had
+    /// got the text. So it is asked when keys queued up, and after text with
+    /// nothing marked before it, such as punctuation. Not after every word:
+    /// the page has mostly got its beginning in time, which is enough.
     private func passOn(to client: TextClient) {
         caret.clientGetsKey()
         guard let commit = lastCommit else { return }
@@ -374,13 +366,24 @@ final class InputAdapter {
         let start = uptime()
         // Hardly anybody types that fast.
         let isQueued = start - commit.time < 2 * Self.pageDelay
-        guard isQueued || commit.selection.map({ $0 == client.selectedRange }) ?? false else { return }
+        // A page is hardly ever busy for longer.
+        let isAtRisk = commit.direct.map { start - $0 < 1 } ?? false && defersCommits(in: client)
+        guard isQueued || isAtRisk else { return }
+        guard start >= pageRestsUntil else {
+            if isQueued {
+                pause(2 * Self.pageDelay)
+            }
+            return
+        }
         client.waitForPage()
-        let duration = uptime() - start
-        // After a second it gave no answer, and will not now.
-        if isQueued || duration > Self.pageDelay, duration < 1 {
+        if isQueued || uptime() - start > Self.pageDelay, uptime() - start < 1 {
             pause(Self.pageDelay)
             client.waitForPage()
+        }
+        // It may be waiting for its app, which waits for the answer. That
+        // must not happen again and again.
+        if uptime() - start >= 1 {
+            pageRestsUntil = uptime() + 60
         }
     }
 
@@ -423,10 +426,13 @@ final class InputAdapter {
             default: break
             }
         }
-        guard isSingleUnit else { return false }
+        return isSingleUnit && defersCommits(in: client)
+    }
+
+    /// Not in browsers: some pages act on each key or on each change of a
+    /// field, and there the two steps do more harm than good.
+    private func defersCommits(in client: TextClient) -> Bool {
         let bundleID = client.bundleIdentifier
-        // Not in browsers: some pages act on each key or on each change of a
-        // field, and there the two steps do more harm than good.
         return configuration.appOptions.options(for: bundleID)["defer_direct_commit"] ?? (engine(bundleID) == .chromiumApp)
     }
 
@@ -448,6 +454,7 @@ final class InputAdapter {
         // while it waits for the client.
         waitingCommit = nil
         keyEndTimer.cancel()
+        noteCommit()
         commit.client.insertText(commit.text)
     }
 
@@ -470,13 +477,9 @@ final class InputAdapter {
         guard let commit = waitingCommit else { return }
         // When the focus moves or the page goes, the text stays where it was.
         let isStillMarked = commit.client.hasMarkedText
-        let selection = commit.client.selectedRange
         // A key that came in meanwhile has inserted it, and may have left
         // another.
         guard commit === waitingCommit else { return }
-        if selection != lastCommit?.selection {
-            lastCommit?.selection = nil
-        }
         if isStillMarked {
             insertWaitingCommit()
         } else {
@@ -608,9 +611,9 @@ final class InputAdapter {
             case .commit(let text):
                 insertWaitingCommit()
                 applied.text = call
+                noteCommit()
                 markedLength = 0
                 hasCommitted = true
-                lastCommit = (uptime(), lastCommit?.selection)
                 client.insertText(text)
             case .setMarkedText(let marked):
                 insertWaitingCommit()
@@ -634,6 +637,11 @@ final class InputAdapter {
                 candidates.showStatus(message, near: rect)
             }
         }
+    }
+
+    private func noteCommit() {
+        let now = uptime()
+        lastCommit = (now, markedLength == 0 ? now : lastCommit?.direct)
     }
 
     /// Shows the candidates of this call of `apply`, or hides the window.

@@ -1,5 +1,6 @@
 import Foundation
 import RimeKit
+import ScribeConfig
 import ScribeCore
 import ScribeTestSupport
 import Testing
@@ -20,7 +21,7 @@ import Testing
 
     init() {
         session = InputSession(engine: engine, chordTimer: ManualTimer())
-        engine.punctuation = [0x2c: "，"]
+        engine.punctuation = [0x2c: "，", 0x5e: "……"]
     }
 
     func adapter(for engine: ClientEngine = .chromiumApp) -> InputAdapter {
@@ -34,11 +35,12 @@ import Testing
     }
 
     enum Key {
-        case comma, letter, capital, space, enter, paste, command, shift
+        case comma, dots, letter, capital, space, enter, paste, command, shift
 
         var input: KeyInput {
             switch self {
             case .comma: down(",", code: 43)
+            case .dots: down("^", code: 22, flags: .shift)
             case .letter: down("n", code: 45)
             case .capital: down("N", code: 45, flags: .shift)
             case .space: down(" ", code: 49)
@@ -62,63 +64,66 @@ import Testing
     /// last one did.
     func type(_ keys: [Key], every interval: TimeInterval, in adapter: InputAdapter) -> [String] {
         for key in keys {
-            clock.time += interval
             if interval > 0.008, keyEndTimer.isPending {
+                clock.time += 0.008
                 keyEndTimer.fire()
+                clock.time -= 0.008
             }
+            clock.time += interval
             log.calls.removeAll()
             _ = adapter.handle(key.input, client: log)
         }
         return log.calls
     }
 
-    /// If the page waited for its app just then, the question would hold up
-    /// both.
-    @Test func aPageThatKeepsUpIsNotAsked() {
-        #expect(type([.comma, .enter], every: 0.1, in: adapter()).isEmpty)
+    /// A page that waits for its app just then would hold up both.
+    @Test func ordinaryWordsAskNothing() {
         #expect(type([.letter, .space, .enter], every: 0.1, in: adapter()).isEmpty)
+        #expect(type([.letter, .capital], every: 0.1, in: adapter()) == ["insert 你好", "hide"])
     }
 
-    @Test(arguments: [Key.enter, .command])
-    func aPageThatIsBehindGetsTheKeyAfterTheText(key: Key) {
+    /// The page may be busy, which nothing else tells.
+    @Test(arguments: [[Key.comma, .enter], [.dots, .enter], [.comma, .command], [.comma, .letter, .space, .enter]])
+    func theKeyAfterPunctuationWaitsForThePage(keys: [Key]) {
         let adapter = adapter()
-        log.isBusy = true
-        #expect(type([.comma, key], every: 0.1, in: adapter) == ["wait"])
+        #expect(type(keys, every: 0.1, in: adapter) == ["wait"])
         // The next key has no text before it.
         #expect(type([.enter], every: 0.1, in: adapter).isEmpty)
     }
 
-    /// It has not even got the comma.
-    @Test func itIsStillBehindAfterAWord() {
-        log.isBusy = true
-        #expect(type([.comma, .letter, .space, .enter], every: 0.1, in: adapter()) == ["wait"])
+    /// A page is hardly ever busy for longer.
+    @Test func punctuationCountsForASecond() {
+        #expect(type([.comma, .enter], every: 1, in: adapter()) == ["wait"])
+        #expect(type([.comma, .enter], every: 1.01, in: adapter()).isEmpty)
     }
 
-    @Test func aPageThatHasCaughtUpIsNotAsked() {
-        let adapter = adapter()
-        log.isBusy = true
-        _ = type([.comma], every: 0.1, in: adapter)
-        keyEndTimer.fire()
-        log.selection.location += 1
-        #expect(type([.enter], every: 0.1, in: adapter).isEmpty)
-    }
-
-    /// Some editors empty their field again after each text.
-    @Test func aCaretThatIsBackDoesNotMeanThatThePageIsBehind() {
+    /// The question for the caret can take that long, before the punctuation
+    /// is inserted.
+    @Test func theTimeCountsFromWhenThePageGetsTheText() {
         let adapter = adapter()
         _ = type([.comma], every: 0.1, in: adapter)
-        keyEndTimer.fire()
-        log.selection.location = 0
-        #expect(type([.enter], every: 0.1, in: adapter).isEmpty)
+        clock.time += 1.5
+        #expect(type([.enter], every: 0.004, in: adapter) == ["insert ，", "wait", "pause 16", "wait"])
     }
 
     /// A page that was busy still has to read the text. Chromium gives up
     /// after 1.5 seconds.
     @Test(arguments: [(0.01, ["wait"]), (0.1, ["wait", "pause 16", "wait"]), (1.5, ["wait"])])
     func onlyAPageThatWasBusyGetsMoreTime(answer: TimeInterval, calls: [String]) {
-        log.isBusy = true
         log.onWait = { clock.time += answer }
         #expect(type([.comma, .enter], every: 0.1, in: adapter()) == calls)
+    }
+
+    /// It may be waiting for its app, which would stand still each time.
+    @Test func aPageThatGaveNoAnswerIsNotAskedForAMinute() {
+        let adapter = adapter()
+        log.onWait = { clock.time += 1.5 }
+        _ = type([.comma, .enter], every: 0.1, in: adapter)
+        log.onWait = nil
+        #expect(type([.comma, .enter], every: 0.1, in: adapter).isEmpty)
+        #expect(type([.comma, .enter], every: 0.004, in: adapter) == ["insert ，", "pause 32"])
+        clock.time += 60
+        #expect(type([.comma, .enter], every: 0.1, in: adapter) == ["wait"])
     }
 
     /// As when they queued up while the app was busy.
@@ -133,11 +138,11 @@ import Testing
         #expect(type(keys, every: 0.004, in: adapter()) == calls)
     }
 
-    /// Hardly anybody types as fast as keys that queued up.
-    @Test(arguments: [[Key.comma, .enter], [.letter, .space, .enter]])
-    func keysAtAnOrdinarySpeedDoNotWait(keys: [Key]) {
+    /// Hardly anybody types that fast.
+    @Test(arguments: [([Key.comma, .enter], ["wait"]), ([.letter, .space, .enter], [])])
+    func keysThatQueuedUpAreLessThan32MillisecondsApart(keys: [Key], calls: [String]) {
         #expect(type(keys, every: 0.03, in: adapter()) == ["wait", "pause 16", "wait"])
-        #expect(type(keys, every: 0.04, in: adapter()).isEmpty)
+        #expect(type(keys, every: 0.045, in: adapter()) == calls)
     }
 
     @Test func theLastTextCounts() {
@@ -155,13 +160,23 @@ import Testing
 
     /// Terminals wait for the text themselves when Shift goes down.
     @Test func shiftDoesNotWait() {
-        log.isBusy = true
         #expect(type([.comma, .shift], every: 0.1, in: adapter()).isEmpty)
         #expect(type([.comma, .shift], every: 0.004, in: adapter()) == ["insert ，"])
     }
 
-    @Test func onlyChromiumWaits() {
-        #expect(type([.comma, .enter], every: 0.004, in: adapter(for: .other)).isEmpty)
-        #expect(type([.comma, .enter], every: 0.004, in: adapter(for: .chromiumBrowser)) == ["wait", "pause 16", "wait"])
+    /// Browsers have few terminals, and many pages.
+    @Test func onlyAppsWaitAfterPunctuation() {
+        for (engine, calls) in [(ClientEngine.other, []), (.chromiumBrowser, ["wait", "pause 16", "wait"])] {
+            #expect(type([.comma, .enter], every: 0.1, in: adapter(for: engine)).isEmpty)
+            #expect(type([.comma, .enter], every: 0.004, in: adapter(for: engine)) == calls)
+        }
+    }
+
+    @Test func theAppOptionWins() {
+        for (engine, isOn, calls) in [(ClientEngine.chromiumApp, false, []), (.chromiumBrowser, true, ["wait"])] {
+            let adapter = adapter(for: engine)
+            adapter.configuration.appOptions = AppOptions(byBundleID: [log.bundleIdentifier: ["defer_direct_commit": isOn]])
+            #expect(type([.comma, .enter], every: 0.1, in: adapter) == calls)
+        }
     }
 }

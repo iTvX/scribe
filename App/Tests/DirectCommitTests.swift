@@ -165,38 +165,24 @@ import Testing
 
     // InputMethodKit can bring the next key while it waits for the client.
 
-    @Test(arguments: [false, true])
-    func aKeyDuringAQuestionFindsItInserted(isAboutTheSelection: Bool) {
+    @Test func aKeyDuringTheQuestionFindsItInserted() {
         let adapter = adapter(for: .chromiumApp)
         _ = adapter.handle(comma, client: log)
-        let key = {
+        log.onQuestion = {
             log.onQuestion = nil
-            log.onSelectionQuestion = nil
             _ = adapter.handle(letter, client: log)
-        }
-        if isAboutTheSelection {
-            log.onSelectionQuestion = key
-        } else {
-            log.onQuestion = key
         }
         keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，", "caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼"])
     }
 
     /// The second comma has to wait for the end of its own key.
-    @Test(arguments: [false, true])
-    func aCommitDuringTheQuestionWaitsItsOwnTime(isAboutTheSelection: Bool) {
+    @Test func aCommitDuringTheQuestionWaitsItsOwnTime() {
         let adapter = adapter(for: .chromiumApp)
         _ = adapter.handle(comma, client: log)
-        let key = {
+        log.onQuestion = {
             log.onQuestion = nil
-            log.onSelectionQuestion = nil
             _ = adapter.handle(comma, client: log)
-        }
-        if isAboutTheSelection {
-            log.onSelectionQuestion = key
-        } else {
-            log.onQuestion = key
         }
         keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，", "mark ，|1"])

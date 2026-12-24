@@ -117,7 +117,7 @@ import Testing
     /// mark, Chromium gives the end where the selecting began.
     @Test(arguments: [ClientEngine.chromiumApp, .chromiumBrowser])
     func aWordThatReplacesSelectedTextWaitsForTheKeyToEnd(engine: ClientEngine) {
-        log.selection.length = 2
+        log.hasSelection = true
         let adapter = adapter(for: engine)
         type("n", with: adapter)
         #expect(log.calls == ["mark n|1"])
@@ -130,7 +130,7 @@ import Testing
     @Test func theSecondLetterChecksAnAnswerThatCameTooEarly() {
         let end = caret.offsetBy(dx: 96, dy: 0)
         answer(before: .init(rect: end), after: .init(rect: end), last: .init(rect: caret))
-        log.selection.length = 2
+        log.hasSelection = true
         let adapter = adapter(for: .chromiumApp)
         type("h", with: adapter)
         keyEndTimer.fire()

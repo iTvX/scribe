@@ -21,34 +21,17 @@ final class CallLog: TextClient, CandidatePresenting {
     /// What else happens while the client takes text or is asked something.
     var onInsert: (() -> Void)?
     var onQuestion: (() -> Void)?
-    var onSelectionQuestion: (() -> Void)?
     var onWait: (() -> Void)?
-    /// A page that is busy does not move its selection.
-    var isBusy = false
-    var selection = NSRange(location: 0, length: 0)
 
     func insertText(_ text: String) {
         calls.append("insert \(text)")
         isMarked = false
-        textChanged()
         onInsert?()
     }
 
     func setMarkedText(_ text: MarkedText) {
         calls.append("mark \(text.text)|\(text.caret)")
         isMarked = !text.text.isEmpty
-        textChanged()
-    }
-
-    private func textChanged() {
-        if !isBusy {
-            selection.location += 1
-        }
-    }
-
-    var selectedRange: NSRange {
-        onSelectionQuestion?()
-        return selection
     }
 
     func waitForPage() {
@@ -60,6 +43,8 @@ final class CallLog: TextClient, CandidatePresenting {
         onQuestion?()
         return isMarked
     }
+
+    var hasSelection = false
 
     func caret(at index: Int) -> CaretFinder.Answer {
         calls.append(index == 0 ? "caret" : "caret \(index)")

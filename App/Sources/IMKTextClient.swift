@@ -55,8 +55,9 @@ extension IMKTextClient: TextClient {
             || ProcessInfo.processInfo.systemUptime - start > 1
     }
 
-    var selectedRange: NSRange {
-        client.selectedRange()
+    var hasSelection: Bool {
+        let range = client.selectedRange()
+        return range.location != NSNotFound && range.length > 0
     }
 
     func caret(at index: Int) -> CaretFinder.Answer {
@@ -69,7 +70,7 @@ extension IMKTextClient: TextClient {
 
     /// Only the page itself knows which character is at a point, so Chromium
     /// asks it, and waits up to 1.5 seconds for the answer. The point is in
-    /// the field, since a frame can be a page of its own.
+    /// the field, since a <webview> is another page than the one around it.
     func waitForPage() {
         let start = ProcessInfo.processInfo.systemUptime
         let caret = caret(at: 0).rect
