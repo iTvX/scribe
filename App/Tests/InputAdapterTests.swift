@@ -13,26 +13,38 @@ final class CallLog: TextClient, CandidatePresenting {
     var calls: [String] = []
     weak var delegate: (any CandidatePanelDelegate)?
     var bundleIdentifier = "com.example.Editor"
+    var hasMarkedText = false
+    /// Where the client says a character is.
+    var caret: (_ index: Int) -> CaretFinder.Answer = { _ in .init(rect: NSRect(x: 100, y: 400, width: 1, height: 18)) }
+    /// Where the window was last shown.
+    var shownAt: NSRect?
+    /// What else happens while the client takes the text.
+    var onInsert: (() -> Void)?
 
     func insertText(_ text: String) {
         calls.append("insert \(text)")
+        hasMarkedText = false
+        onInsert?()
     }
 
     func setMarkedText(_ text: MarkedText) {
         calls.append("mark \(text.text)|\(text.caret)")
+        hasMarkedText = !text.text.isEmpty
     }
 
-    func caretRect() -> NSRect {
-        calls.append("caret")
-        return NSRect(x: 100, y: 400, width: 1, height: 18)
+    func caret(at index: Int) -> CaretFinder.Answer {
+        calls.append(index == 0 ? "caret" : "caret \(index)")
+        return caret(index)
     }
 
     func show(_ snapshot: CandidateSnapshot, near caretRect: NSRect) {
         calls.append("show " + snapshot.entries.map(\.text).joined(separator: " "))
+        shownAt = caretRect
     }
 
     func showStatus(_ message: String, near caretRect: NSRect) {
         calls.append("status \(message)")
+        shownAt = caretRect
     }
 
     func hide() {
@@ -40,11 +52,27 @@ final class CallLog: TextClient, CandidatePresenting {
     }
 }
 
+extension InputAdapter {
+    /// An adapter that sees neither the apps nor the screens of the computer
+    /// the tests run on.
+    convenience init(
+        testing session: InputSession, candidates: CandidatePresenting,
+        engine: ClientEngine = .other, commitTimer: OneShotTimer = ManualTimer()
+    ) {
+        self.init(session: session, candidates: candidates, commitTimer: commitTimer)
+        self.engine = { _ in engine }
+        caret.screens = { [NSRect(x: 0, y: 0, width: 1512, height: 982)] }
+        caret.activeScreen = { NSRect(x: 0, y: 0, width: 1512, height: 982) }
+        caret.mouse = { NSPoint(x: 700, y: 500) }
+        caret.hasClick = { _ in false }
+    }
+}
+
 @MainActor
 @Suite struct InputAdapterTests {
     let log = CallLog()
     let engine = FakeRimeEngine()
-    let chordTimer = ManualChordTimer()
+    let chordTimer = ManualTimer()
     let session: InputSession
     let adapter: InputAdapter
     /// Only passed back to the delegate; never shown.
@@ -52,7 +80,7 @@ final class CallLog: TextClient, CandidatePresenting {
 
     init() {
         session = InputSession(engine: engine, chordTimer: chordTimer)
-        adapter = InputAdapter(session: session, candidates: log)
+        adapter = InputAdapter(testing: session, candidates: log)
     }
 
     func key(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = [], at time: TimeInterval = 0) -> NSEvent {
@@ -404,7 +432,7 @@ final class CallLog: TextClient, CandidatePresenting {
     /// whose candidates it shows.
     @Test func requestsGoToTheClientShownLast() throws {
         let other = CallLog()
-        let otherAdapter = InputAdapter(session: InputSession(engine: engine, chordTimer: chordTimer), candidates: log)
+        let otherAdapter = InputAdapter(testing: InputSession(engine: engine, chordTimer: chordTimer), candidates: log)
         _ = adapter.handle(input(key("n", code: 45)), client: log)
         _ = otherAdapter.handle(input(key("n", code: 45)), client: other)
         _ = otherAdapter.handle(input(key("i", code: 34)), client: other)
@@ -464,7 +492,7 @@ final class CallLog: TextClient, CandidatePresenting {
 
 extension InputAdapterTests {
     @Test func closingAnOldControllerKeepsTheCurrentCandidatesVisible() {
-        let current = InputAdapter(session: InputSession(engine: engine), candidates: log)
+        let current = InputAdapter(testing: InputSession(engine: engine), candidates: log)
         _ = adapter.handle(input(key("n", code: 45)), client: log)
         _ = current.handle(input(key("h", code: 4)), client: log)
         #expect(log.delegate === current)

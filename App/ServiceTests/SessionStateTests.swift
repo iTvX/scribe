@@ -862,5 +862,6 @@ private func chordSchema(_ schema: String) -> String {
     init(bundleIdentifier: String) { self.bundleIdentifier = bundleIdentifier }
     func insertText(_ text: String) { commits.append(text); marked = .empty }
     func setMarkedText(_ text: MarkedText) { marked = text }
-    func caretRect() -> NSRect { NSRect(x: 200, y: 300, width: 1, height: 20) }
+    var hasMarkedText: Bool { marked != .empty }
+    func caret(at index: Int) -> CaretFinder.Answer { .init(rect: NSRect(x: 200, y: 300, width: 1, height: 20)) }
 }

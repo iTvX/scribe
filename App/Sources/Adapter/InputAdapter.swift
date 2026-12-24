@@ -13,8 +13,11 @@ protocol TextClient {
     func insertText(_ text: String)
     /// Replaces the marked text; empty text removes it.
     func setMarkedText(_ text: MarkedText)
-    /// The caret line, in screen coordinates.
-    func caretRect() -> NSRect
+    /// Whether the client still has the marked text, or may have it.
+    var hasMarkedText: Bool { get }
+    /// The line and the left edge of a character of the marked text, or of
+    /// the caret when nothing is marked.
+    func caret(at index: Int) -> CaretFinder.Answer
 }
 
 /// The candidate window, which every client shares.
@@ -117,6 +120,10 @@ final class InputAdapter {
     private static let capsLockKeyCode: UInt16 = 0x39
     private static let functionKeyCode: UInt16 = 0x3f
 
+    /// How long a client may take to end a key event after it got the answer:
+    /// up to 7 ms on a busy Mac. Short enough not to be seen.
+    private static let commitDelay: TimeInterval = 0.008
+
     private let session: InputSession
     private let candidates: CandidatePresenting
     private var modifiers: MacModifierFlags = []
@@ -134,6 +141,15 @@ final class InputAdapter {
     /// The client of the last event, for actions that come without one,
     /// such as a chord released after a delay.
     private var client: TextClient?
+    /// How many UTF-16 units are marked in the client.
+    private var markedLength = 0
+    var caret = CaretFinder()
+    /// Finds out what draws an app's text.
+    var engine: (_ bundleID: String) -> ClientEngine = { ClientEngines.shared.engine(of: $0) }
+    /// A commit that waits for the client to end the key event, marked in the
+    /// client until then; see `mustWait`.
+    private var waitingCommit: (text: String, client: TextClient)?
+    private let commitTimer: OneShotTimer
     /// The service owns focus across controllers; a late old controller may
     /// still commit to its client, but must not touch the shared window.
     var canPresent: () -> Bool = { true }
@@ -156,9 +172,10 @@ final class InputAdapter {
         set { session.onSchemaChange = newValue }
     }
 
-    init(session: InputSession, candidates: CandidatePresenting) {
+    init(session: InputSession, candidates: CandidatePresenting, commitTimer: OneShotTimer = StrictTimer()) {
         self.session = session
         self.candidates = candidates
+        self.commitTimer = commitTimer
         session.onAsyncActions = { [weak self] actions in
             guard let self, let client = self.client else { return }
             self.apply(actions, to: client)
@@ -185,9 +202,13 @@ final class InputAdapter {
         let isReturning = session.isStarted
         session.start()
         onActivate?()
+        caret.reset()
+        markedLength = 0
         if let client {
             self.client = client
             session.setClientApp(configuration.clientApp(client.bundleIdentifier))
+            // The first look into an app takes a moment, so not with a key.
+            _ = engine(client.bundleIdentifier)
         }
         let held = heldModifiers.subtracting(.capsLock)
         // The focus may leave and come back while a key is down. Its release
@@ -241,9 +262,18 @@ final class InputAdapter {
     /// Rime does not hear of: iPhone Mirroring gets each Command event twice,
     /// and types a letter instead of a shortcut unless both reach it.
     func handle(_ input: KeyInput, client: TextClient) -> Bool {
+        insertWaitingCommit()
         self.client = client
         beforeInput?()
-        defer { onStateChange?() }
+        defer {
+            onStateChange?()
+            // Last, since the delay counts from the answer to the client.
+            if waitingCommit != nil {
+                commitTimer.start(after: Self.commitDelay) { [weak self] in
+                    self?.insertWaitingCommit(ifStillMarked: true)
+                }
+            }
+        }
         session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         switch input.kind {
         case .keyDown:
@@ -261,7 +291,8 @@ final class InputAdapter {
             // Rime sees for itself that it was no tap.
             tap = nil
             let result = session.handle(key)
-            apply(result.actions, to: client)
+            let waits = result.handled && mustWait(result.actions, typedWith: input, in: client)
+            apply(result.actions, to: client, commitWaits: waits)
             return result.handled
         case .flagsChanged:
             isCapsLockUnconfirmed = false
@@ -310,8 +341,47 @@ final class InputAdapter {
         return tap.start > 0 && end - tap.start < 1 && hasClick(tap.start, end)
     }
 
+    /// Whether a commit has to wait until the client is done with the key.
+    ///
+    /// When nothing is marked and a key inserts a single UTF-16 unit, Chromium
+    /// takes that for what the key types, and gives the page the event of the
+    /// key itself. The terminal in VS Code reads the "," from it and drops the
+    /// "，". As long as text is marked when the event ends, the page gets the
+    /// text as composed instead. Inserting it on the next turn of the run loop
+    /// would be too early: InputMethodKit can hand it to the client together
+    /// with the answer, still inside the event.
+    private func mustWait(_ actions: [SessionAction], typedWith input: KeyInput, in client: TextClient) -> Bool {
+        guard markedLength == 0 else { return false }
+        var isSingleUnit = false
+        for action in actions {
+            switch action {
+            case .setMarkedText: return false
+            case .commit(let text): isSingleUnit = text.utf16.count == 1 && text != input.characters
+            default: break
+            }
+        }
+        guard isSingleUnit else { return false }
+        let bundleID = client.bundleIdentifier
+        // Not in browsers: some pages act on each key or on each change of a
+        // field, and there the two steps do more harm than good.
+        return configuration.appOptions.options(for: bundleID)["defer_direct_commit"] ?? (engine(bundleID) == .chromiumApp)
+    }
+
+    /// Inserts the commit that waits, before anything else reaches the client.
+    private func insertWaitingCommit(ifStillMarked: Bool = false) {
+        guard let (text, client) = waitingCommit else { return }
+        // Before the client gets it: InputMethodKit may call in again while it
+        // waits for the client.
+        waitingCommit = nil
+        commitTimer.cancel()
+        // When the focus moves or the page goes, the text stays where it was.
+        if ifStillMarked, !client.hasMarkedText { return }
+        client.insertText(text)
+    }
+
     /// Commits what was typed, unconverted, as when the client loses focus.
     func commitComposition(client: TextClient) {
+        insertWaitingCommit()
         apply(session.commitComposition(), to: client)
     }
 
@@ -384,6 +454,7 @@ final class InputAdapter {
     }
 
     func close() {
+        insertWaitingCommit()
         session.close()
         // Another controller may already own the shared window by the time
         // this controller's asynchronous teardown runs.
@@ -395,13 +466,23 @@ final class InputAdapter {
         onDeactivate?()
     }
 
-    func apply(_ actions: [SessionAction], to client: TextClient) {
+    func apply(_ actions: [SessionAction], to client: TextClient, commitWaits: Bool = false) {
         for action in actions {
             switch action {
+            case .commit(let text) where commitWaits:
+                client.setMarkedText(MarkedText(text: text, caret: text.utf16.count, selectionStart: nil))
+                waitingCommit = (text, client)
             case .commit(let text):
+                insertWaitingCommit()
                 client.insertText(text)
+                markedLength = 0
             case .setMarkedText(let marked):
+                insertWaitingCommit()
+                if markedLength == 0, !marked.text.isEmpty {
+                    caret.wordBegins(in: client, isChromium: isChromium(client))
+                }
                 client.setMarkedText(marked)
+                markedLength = marked.text.utf16.count
             case .showCandidates(let snapshot) where snapshot.entries.isEmpty && snapshot.preedit?.text.isEmpty ?? true:
                 // No candidates, and the input is shown inline: nothing to show.
                 guard canPresent() else { continue }
@@ -411,16 +492,24 @@ final class InputAdapter {
                 // The window shows this client's candidates, so clicks in it
                 // are for this client.
                 candidates.delegate = self
-                candidates.show(snapshot, near: client.caretRect())
+                candidates.show(snapshot, near: caretRect(in: client))
             case .hideCandidates:
                 guard canPresent() else { continue }
                 candidates.hide()
             case .showStatus(let message):
                 guard canPresent() else { continue }
                 candidates.delegate = self
-                candidates.showStatus(message, near: client.caretRect())
+                candidates.showStatus(message, near: caretRect(in: client))
             }
         }
+    }
+
+    private func isChromium(_ client: TextClient) -> Bool {
+        engine(client.bundleIdentifier) != .other
+    }
+
+    private func caretRect(in client: TextClient) -> NSRect {
+        caret.rect(in: client, isChromium: isChromium(client), markedLength: markedLength)
     }
 }
 

@@ -46,9 +46,20 @@ extension IMKTextClient: TextClient {
         )
     }
 
-    func caretRect() -> NSRect {
+    /// InputMethodKit gives no range when nothing is marked, and also when the
+    /// app has not answered for 2 seconds, which says nothing about its text.
+    var hasMarkedText: Bool {
+        let start = ProcessInfo.processInfo.systemUptime
+        let range = client.markedRange()
+        return range.location != NSNotFound || range.length != NSNotFound
+            || ProcessInfo.processInfo.systemUptime - start > 1
+    }
+
+    func caret(at index: Int) -> CaretFinder.Answer {
         var rect = NSRect.zero
-        _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
-        return rect
+        let attributes = client.attributes(forCharacterIndex: index, lineHeightRectangle: &rect)
+        // The client's own height; in the rectangle InputMethodKit replaces 0.
+        let height = attributes?["IMKLineHeight"] as? NSNumber
+        return CaretFinder.Answer(rect: rect, hasHeight: height?.doubleValue != 0)
     }
 }

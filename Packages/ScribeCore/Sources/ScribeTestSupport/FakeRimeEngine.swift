@@ -18,6 +18,9 @@ public final class FakeRimeEngine: RimeEngine {
     ]
 
     public var isInMaintenance = false
+    /// What a key commits at once while nothing is composed, as Rime does for
+    /// punctuation. The test schema has none.
+    public var punctuation: [Int32: String] = [:]
     public let pageSize: Int
 
     private let dictionary: [(String, [String])]
@@ -98,7 +101,10 @@ public final class FakeRimeEngine: RimeEngine {
             state.highlighted = 0
             return true
         }
-        guard !state.input.isEmpty else { return false }
+        guard !state.input.isEmpty else {
+            state.commit = punctuation[keycode]
+            return state.commit != nil
+        }
 
         let page = currentPage(state)
         switch keycode {
