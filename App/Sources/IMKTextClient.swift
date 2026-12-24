@@ -55,6 +55,11 @@ extension IMKTextClient: TextClient {
             || ProcessInfo.processInfo.systemUptime - start > 1
     }
 
+    var hasSelection: Bool {
+        let range = client.selectedRange()
+        return range.location != NSNotFound && range.length > 0
+    }
+
     func caret(at index: Int) -> CaretFinder.Answer {
         var rect = NSRect.zero
         let attributes = client.attributes(forCharacterIndex: index, lineHeightRectangle: &rect)

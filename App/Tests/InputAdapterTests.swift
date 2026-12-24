@@ -38,6 +38,8 @@ final class CallLog: TextClient, CandidatePresenting {
         return isMarked
     }
 
+    var hasSelection = false
+
     func caret(at index: Int) -> CaretFinder.Answer {
         calls.append(index == 0 ? "caret" : "caret \(index)")
         onQuestion?()

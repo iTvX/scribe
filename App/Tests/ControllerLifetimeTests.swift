@@ -34,11 +34,12 @@ import Testing
 final class AuditTextInput: NSObject, IMKTextInput {
     /// What InputMethodKit answers when nothing is marked.
     var marked = NSRange(location: NSNotFound, length: NSNotFound)
+    var selected = NSRange(location: 0, length: 0)
     var caretAttributes: [AnyHashable: Any] = [:]
 
     func insertText(_ string: Any!, replacementRange: NSRange) {}
     func setMarkedText(_ string: Any!, selectionRange: NSRange, replacementRange: NSRange) {}
-    func selectedRange() -> NSRange { NSRange(location: 0, length: 0) }
+    func selectedRange() -> NSRange { selected }
     func markedRange() -> NSRange { marked }
     func attributedSubstring(from range: NSRange) -> NSAttributedString! { nil }
     func length() -> Int { 0 }

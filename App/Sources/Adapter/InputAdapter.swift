@@ -15,6 +15,8 @@ protocol TextClient {
     func setMarkedText(_ text: MarkedText)
     /// Whether the client still has the marked text, or may have it.
     var hasMarkedText: Bool { get }
+    /// Whether text is selected, which the next text replaces.
+    var hasSelection: Bool { get }
     /// The line and the left edge of a character of the marked text, or of
     /// the caret when nothing is marked.
     func caret(at index: Int) -> CaretFinder.Answer
@@ -310,6 +312,9 @@ final class InputAdapter {
                 tap?.isCombination = true
             }
             guard input.flags != modifiers else { return false }
+            if !input.flags.isDisjoint(with: [.command, .control, .option]) {
+                caret.clientGetsKey()
+            }
             for key in MacKeyTranslator.flagsChanged(keyCode: input.keyCode, from: modifiers, to: input.flags) {
                 var key = key
                 if !key.modifiers.contains(.release) {
@@ -588,7 +593,7 @@ final class InputAdapter {
         if let rect {
             show(snapshot, near: rect)
         }
-        if caret.needsCheck(markedLength: markedLength) {
+        if caret.needsCheck {
             uncheckedWindow = UncheckedWindow(snapshot: snapshot, client: client, shownAt: rect)
             startKeyEndTimer()
         }

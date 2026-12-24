@@ -15,6 +15,16 @@ import Testing
         #expect(client.hasMarkedText)
     }
 
+    /// An app that does not answer has nothing selected.
+    @Test(arguments: [
+        (NSRange(location: 3, length: 2), true), (NSRange(location: 3, length: 0), false),
+        (NSRange(location: NSNotFound, length: 0), false), (NSRange(location: NSNotFound, length: NSNotFound), false),
+    ])
+    func onlyCharactersCanBeSelected(range: NSRange, isSelection: Bool) throws {
+        field.selected = range
+        #expect(try #require(IMKTextClient(field, controller: controller)).hasSelection == isSelection)
+    }
+
     /// InputMethodKit puts another height in place of 0 into the rectangle.
     @Test func aCaretWithoutAHeightIsTold() throws {
         let client = try #require(IMKTextClient(field, controller: controller))
