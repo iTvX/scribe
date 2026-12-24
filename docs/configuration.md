@@ -120,7 +120,7 @@ patch:
 | `appearance/baseline_offset` | `style/base_offset` | 点 | 文字基线的偏移 |
 | `appearance/shadow_size` | `style/shadow_size` | 点 | 高亮的阴影大小 |
 | `appearance/highlight_expansion` | `style/surrounding_extra_expansion` | 点 | 其他候选背景的大小 |
-| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 记住候选窗的大小，减少跳动。只对竖写（`orientation: vertical`）起作用，所以中书设置里文字方向是「竖写」时才显示这一项 |
+| `appearance/memorize_size` | `style/memorize_size` | 是 / 否 | 减少候选窗跳动，默认打开。横写时，打完一个词之前，候选窗被屏幕右边推向左边以后不再往右移，因为下方放不下移到光标上方以后也留在上方；竖写时，光标在屏幕下半边的话，候选变短了窗口也不缩短 |
 | `appearance/status_message` | `style/status_message_type` | `long` / `short` / `mix` | 中西文、方案提示用完整名字、简称，还是有简称时用简称 |
 
 主题的 `style` 和配色的 `style` 可以设上表从 `layout` 到 `highlight_expansion` 的键，对应鼠须管配色方案里同名的键（比如 `themes/<ID>/style/padding/horizontal` 对应 `preset_color_schemes/<ID>/border_width`）。
