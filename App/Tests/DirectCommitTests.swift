@@ -116,7 +116,7 @@ import Testing
         _ = adapter.handle(comma, client: log)
         #expect(log.calls == ["mark ，|1", "insert ，", "mark ，|1"])
         _ = adapter.handle(letter, client: log)
-        #expect(log.calls.dropFirst(3) == ["insert ，", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
+        #expect(log.calls.dropFirst(3) == ["insert ，", "caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼"])
     }
 
     /// With text still marked, Chromium would not carry out Command-K.
@@ -173,7 +173,7 @@ import Testing
             _ = adapter.handle(letter, client: log)
         }
         keyEndTimer.fire()
-        #expect(log.calls == ["mark ，|1", "insert ，", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
+        #expect(log.calls == ["mark ，|1", "insert ，", "caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼"])
     }
 
     /// The second comma has to wait for the end of its own key.

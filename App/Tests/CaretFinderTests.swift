@@ -57,16 +57,26 @@ import Testing
     }
 
     @Test(arguments: [ClientEngine.chromiumApp, .chromiumBrowser])
-    func chromiumIsAskedBeforeTheMark(engine: ClientEngine) {
+    func chromiumIsAskedBeforeAndAfterTheMark(engine: ClientEngine) {
         let adapter = adapter(for: engine)
         type("n", with: adapter)
-        #expect(log.calls == ["caret", "mark n|1", "show 你好 你 泥 呢 尼"])
+        #expect(log.calls == ["caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼"])
         #expect(log.shownAt == caret)
-        // Every word anew.
+        // Every word anew, but the same word only once.
         log.calls.removeAll()
-        type(" n", with: adapter)
-        #expect(log.calls == ["insert 你好", "hide", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
+        type(" ni", with: adapter)
+        #expect(log.calls == [
+            "insert 你好", "hide", "caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼", "mark ni|2", "show 你 泥 呢 尼 逆",
+        ])
         #expect(!keyEndTimer.isPending)
+    }
+
+    /// In an empty field Chromium 150 does not know the place of a character
+    /// that the page has not got yet.
+    @Test func whatChromiumSaysBeforeTheMarkCountsWhenItDoesNotKnowAfterIt() {
+        answer(before: .init(rect: caret), after: Self.nothing)
+        type("n", with: adapter(for: .chromiumApp))
+        #expect(log.shownAt == caret)
     }
 
     /// As in the terminal of VS Code after letters typed without marks.
@@ -81,63 +91,104 @@ import Testing
     }
 
     /// With a word composed before those letters, it still has the place
-    /// before them, until the word is marked. The line can have wrapped, too.
-    @Test(arguments: [NSPoint(x: 60, y: 0), NSPoint(x: -90, y: 0), NSPoint(x: -90, y: -18)])
-    func afterTextOfItsOwnChromiumIsAskedAgain(move: NSPoint) {
-        let adapter = adapter(for: .chromiumApp)
-        type("n ", with: adapter)
-        adapter.setASCIIMode(true)
-        type("a", with: adapter)
-        adapter.setASCIIMode(false)
-        log.calls.removeAll()
+    /// before them, until the word is marked. In the address bar of a browser
+    /// it gives the end of the address that the word replaces.
+    @Test(arguments: [NSPoint(x: 60, y: 0), NSPoint(x: -90, y: 1), NSPoint(x: -90, y: -18)])
+    func whatChromiumSaysAfterTheMarkCounts(move: NSPoint) {
         let moved = caret.offsetBy(dx: move.x, dy: move.y)
         answer(before: .init(rect: caret), after: .init(rect: moved))
-        type("n", with: adapter)
-        #expect(log.calls == ["caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼"])
+        type("n", with: adapter(for: .chromiumApp))
         #expect(log.shownAt == moved)
-        // The next word follows one of Scribe's.
-        log.calls.removeAll()
-        type(" n", with: adapter)
-        #expect(log.calls == ["insert 你好", "hide", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
-    }
-
-    @Test(arguments: ["Escape", "a shortcut", "another app"])
-    func afterAnythingElseThePlaceFurtherOnCounts(what: String) {
-        let adapter = adapter(for: .chromiumApp)
-        for (move, counts) in [(NSPoint(x: 60, y: 0), true), (NSPoint(x: -90, y: 2), false), (NSPoint(x: -90, y: -18), true)] {
-            log.caret = { [caret] _ in .init(rect: caret) }
-            type("n ", with: adapter)
-            switch what {
-            case "Escape":
-                _ = adapter.handle(KeyInput(kind: .keyDown, keyCode: 53, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", flags: []), client: log)
-            case "a shortcut":
-                _ = adapter.handle(KeyInput(kind: .keyDown, keyCode: 9, characters: "v", charactersIgnoringModifiers: "v", flags: .command), client: log)
-            default:
-                adapter.deactivate(client: log)
-                adapter.activate(capsLockOn: false, client: log)
-            }
-            let moved = caret.offsetBy(dx: move.x, dy: move.y)
-            answer(before: .init(rect: caret), after: .init(rect: moved))
-            type("n", with: adapter)
-            #expect(log.shownAt == (counts ? moved : caret))
-            type(" ", with: adapter)
-        }
     }
 
     /// Chromium 156 can answer for an editor with EditContext with the start
-    /// of the line once a word is marked, and in some also at the second letter.
-    /// In lines that wrap, Monaco has the second letter far to the right.
-    @Test(arguments: [9, -202, 446])
-    func aLaterPlaceOnTheLineIsNotUsed(atTheSecondLetter: CGFloat) {
-        let start = caret.offsetBy(dx: 300, dy: 0)
-        answer(
-            before: .init(rect: start), after: .init(rect: start.offsetBy(dx: -202, dy: 2)),
-            last: .init(rect: start.offsetBy(dx: atTheSecondLetter, dy: 2)))
+    /// of the line once a word is marked. The height gives it away.
+    @Test func anotherHeightAfterTheMarkIsTheStartOfTheLine() {
+        let line = NSRect(x: 400, y: 400, width: 1, height: 21), start = NSRect(x: 100, y: 402, width: 1, height: 17)
+        answer(before: .init(rect: line), after: .init(rect: start))
         let adapter = adapter(for: .chromiumApp)
-        adapter.activate(capsLockOn: false, client: log)
         type("ni", with: adapter)
-        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret", "caret 1"])
+        #expect(log.shownAt == line)
+        keyEndTimer.fire()
+        #expect(log.shownAt == line)
+    }
+
+    /// The line of an address bar is lower without Chinese characters.
+    @Test func anAddressWithChineseCharactersCanBeTypedOver() {
+        let line = NSRect(x: 400, y: 400, width: 1, height: 20), start = NSRect(x: 100, y: 401, width: 1, height: 17)
+        let adapter = adapter(for: .chromiumBrowser)
+        type("n ", with: adapter)
+        _ = adapter.handle(KeyInput(kind: .keyDown, keyCode: 0, characters: "a", charactersIgnoringModifiers: "a", flags: .command), client: log)
+        answer(before: .init(rect: line), after: .init(rect: start))
+        type("n", with: adapter)
         #expect(log.shownAt == start)
+        // In an editor of a page it is the start of the line again.
+        type(" n", with: adapter)
+        #expect(log.shownAt == line)
+    }
+
+    /// The word begins where the selected text did, but Chromium gives the
+    /// end that the selection was drawn from. A field in the frame of another
+    /// site gets only a part of the way to the frame, until something was
+    /// typed there. In lines that wrap, Monaco has the second letter far to
+    /// the right. In a terminal it is a little further left.
+    @Test(arguments: [
+        (NSPoint(x: -80, y: 0), true), (NSPoint(x: 83, y: -104), true),
+        (NSPoint(x: 9, y: 0), false), (NSPoint(x: 446, y: 0), false), (NSPoint(x: -6, y: 0), false), (NSPoint(x: 1, y: 52), false),
+    ])
+    func theSecondLetterCanCorrectThePlace(move: NSPoint, corrects: Bool) {
+        let second = caret.offsetBy(dx: move.x, dy: move.y)
+        answer(before: .init(rect: caret), after: .init(rect: caret), last: .init(rect: second))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        #expect(!keyEndTimer.isPending)
+        type("i", with: adapter)
+        #expect(log.shownAt == caret)
+        keyEndTimer.fire()
+        #expect(log.shownAt == (corrects ? second : caret))
+        #expect(log.calls.count { $0.hasPrefix("show") } == (corrects ? 3 : 2))
+        type("hao", with: adapter)
+        #expect(log.shownAt == (corrects ? second : caret))
+        #expect(!keyEndTimer.isPending)
+    }
+
+    /// Asking for it can wait for the page, so only when the caret may have
+    /// moved without Scribe.
+    @Test(arguments: ["nothing", "Escape", "a shortcut", "another app", "a click", "a click and a message"])
+    func theSecondLetterIsAskedForOnlyAfterSomethingElse(what: String) {
+        let adapter = adapter(for: .chromiumApp)
+        var clicks = 0.0
+        adapter.caret.now = { 50 }
+        adapter.caret.hasClick = { $0 < clicks }
+        type("ni", with: adapter)
+        keyEndTimer.fire()
+        type(" ", with: adapter)
+        switch what {
+        case "nothing":
+            break
+        case "Escape":
+            _ = adapter.handle(KeyInput(kind: .keyDown, keyCode: 53, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", flags: []), client: log)
+        case "a shortcut":
+            _ = adapter.handle(KeyInput(kind: .keyDown, keyCode: 9, characters: "v", charactersIgnoringModifiers: "v", flags: .command), client: log)
+        case "a click":
+            clicks = 60
+        case "a click and a message":
+            clicks = 60
+            adapter.caret.now = { 70 }
+            adapter.apply([.showStatus("中")], to: log)
+        default:
+            adapter.deactivate(client: log)
+            adapter.activate(capsLockOn: false, client: log)
+        }
+        log.calls.removeAll()
+        type("ni", with: adapter)
+        #expect(keyEndTimer.isPending == (what != "nothing"))
+        keyEndTimer.fire()
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret"] + (what == "nothing" ? [] : ["caret 1"]))
+        // The next word follows one of Scribe's.
+        clicks = 0
+        type(" ni", with: adapter)
+        #expect(!keyEndTimer.isPending)
     }
 
     /// Some schemas commit one word with the first key of the next. The page
@@ -185,36 +236,7 @@ import Testing
         log.onQuestion = { time += 0.09 }
         type(" n", with: adapter)
         keyEndTimer.fire()
-        #expect(log.calls.count { $0.hasPrefix("caret") } == (engine == .other || answer != Self.nothing ? 3 : 4))
-    }
-
-    /// A field in the frame of another site gets only a part of the way to
-    /// the frame, until something was typed there. The second letter is right
-    /// then, and lower.
-    @Test(arguments: [-104, 104])
-    func onlyALowerPlaceOfTheSecondLetterIsUsed(dy: CGFloat) {
-        let second = caret.offsetBy(dx: 83, dy: dy)
-        let adapter = adapter(for: .chromiumApp)
-        answer(before: .init(rect: caret), after: .init(rect: caret), last: .init(rect: second))
-        type("n", with: adapter)
-        #expect(log.shownAt == caret)
-        type("ihao", with: adapter)
-        #expect(log.shownAt == (dy < 0 ? second : caret))
-        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret 1"])
-    }
-
-    /// Asking can wait for the page, so the next word on the line, where one
-    /// expects it, needs no third question.
-    @Test(arguments: [(NSPoint(x: 64, y: 0), false), (NSPoint(x: 300, y: 0), true), (NSPoint(x: 0, y: -18), true)])
-    func onlyAPlaceFarFromTheLastIsDoubted(move: NSPoint, isDoubted: Bool) {
-        let adapter = adapter(for: .chromiumApp)
-        type("n ", with: adapter)
-        log.calls.removeAll()
-        log.caret = { [caret] _ in .init(rect: caret.offsetBy(dx: move.x, dy: move.y)) }
-        type("n", with: adapter)
-        keyEndTimer.fire()
-        type("ih", with: adapter)
-        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret"] + (isDoubted ? ["caret 1"] : []))
+        #expect(log.calls.count { $0.hasPrefix("caret") } == (engine == .other ? 3 : 4))
     }
 
     @Test func theWindowGetsTheCandidatesOfTheLastKeyBeforeTheCheck() {
@@ -349,12 +371,15 @@ import Testing
     @Test(arguments: [ClientEngine.chromiumApp, .other])
     func anAppThatLosesTheFocusDuringTheQuestionShowsNothing(engine: ClientEngine) {
         let adapter = adapter(for: engine)
+        log.caret = { [log, caret] _ in
+            if log.isMarked {
+                adapter.canPresent = { false }
+            }
+            return .init(rect: caret)
+        }
         type("n", with: adapter)
-        keyEndTimer.fire()
-        log.calls.removeAll()
-        log.onQuestion = { adapter.canPresent = { false } }
-        type("i", with: adapter)
-        #expect(log.calls == ["mark ni|2", engine == .other ? "caret" : "caret 1"])
+        #expect(log.calls.suffix(2) == ["mark n|1", "caret"])
+        #expect(!keyEndTimer.isPending)
     }
 
     @Test func aMessageDoesNotFollowToAnotherApp() {
