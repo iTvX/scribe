@@ -56,7 +56,7 @@ struct LooksPinned: View {
             Text("浅色").tag(false)
             Text("深色").tag(true)
         }
-        .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+        .settingsSegments().controlSize(.small)
         .environment(\.colorScheme, isDark ? .dark : .light)
         .padding(10)
     }

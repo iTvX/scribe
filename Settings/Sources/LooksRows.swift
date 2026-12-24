@@ -141,7 +141,7 @@ struct ChoiceRow: View {
             Picker(field.title, selection: Binding(get: { row.value }, set: { model.set(field.path, .scalar($0)) })) {
                 ForEach(field.options, id: \.value) { Text($0.title).tag($0.value) }
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .settingsSegments()
         }
     }
 }

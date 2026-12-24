@@ -37,6 +37,7 @@ import Testing
             ("a badge", Palette.secondary, [Palette.card, box]),
             ("the selected page", Palette.accent, [Palette.canvas, selection]),
             ("the prominent button", .white, [Palette.fill]),
+            ("the selected segment", .white, [Palette.segment]),
         ] {
             #expect(contrast(text, on: layers, appearance) >= 4.5, "\(name)")
         }

@@ -45,7 +45,7 @@ struct ThemeSection: View {
                     Text("浅色模式").tag(false)
                     Text("深色模式").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .settingsSegments()
             }
             if row.lockReason != nil {
                 SettingsHint(text: "当前方案「\(model.schemaName ?? model.schemaID ?? "")」指定了\(isDark ? "深色" : "浅色")模式的主题，在这里不能换", icon: "lock.fill")

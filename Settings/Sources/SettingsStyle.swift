@@ -16,6 +16,8 @@ enum SettingsStyle {
     static let line = Color(nsColor: Palette.line)
     /// Quiet text. The system's secondary label colour is too faint on white.
     static let secondary = Color(nsColor: Palette.secondary)
+    /// Under the white name of the selected segment while the window is active.
+    static let segment = Color(nsColor: Palette.segment)
     /// Key caps, commands and similar boxes on a card.
     static let boxFill = Color.primary.opacity(0.08)
     static let boxLine = Color.primary.opacity(0.12)
@@ -24,6 +26,7 @@ enum SettingsStyle {
     enum Palette {
         static let accent = dynamic(light: rgb(0.64, 0.20, 0.16), dark: rgb(0.94, 0.48, 0.39))
         static let fill = dynamic(light: rgb(0.64, 0.20, 0.16), dark: hex(0xB33D30))
+        static let segment = hex(0x6E6E73)
         static let canvas = dynamic(light: rgb(0.97, 0.96, 0.94), dark: hex(0x1C1C1E))
         static let card = dynamic(light: .white, dark: hex(0x2A2A2C))
         static let line = dynamic(light: NSColor(white: 0, alpha: 0.075), dark: NSColor(white: 1, alpha: 0.1))
@@ -74,6 +77,12 @@ extension View {
     func settingsBox(cornerRadius: CGFloat = 6) -> some View {
         background(SettingsStyle.boxFill, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(SettingsStyle.boxLine, lineWidth: 1))
+    }
+
+    /// A choice between a few words. The system's accent colour would be one
+    /// more colour next to the red.
+    func settingsSegments() -> some View {
+        pickerStyle(.segmented).labelsHidden().fixedSize().tint(SettingsStyle.segment)
     }
 
     /// The page's one prominent button.
