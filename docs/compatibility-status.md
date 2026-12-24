@@ -19,7 +19,7 @@
 | `show_notifications_when` | 完成 | App `SessionConfigurationTests`、`InputAdapterTests.statusFollowsTheConfiguration`；回放 `status`（`@notifications`） | |
 | `status_icon/show` | 完成 | Config `ScribeSettingsTests.statusIconAndBundleIDReport`；Core `InputSessionTests.theModeIndicatorUsesTheSchemasShortLabel`；App `InputAdapterTests.theModeIndicatorFollowsASCIIMode` | 菜单栏图标本身手动 M1–M4 |
 | `unsafe/report_bundleid` | 完成 | Config `ScribeSettingsTests.statusIconAndBundleIDReport`；Core `InputSessionTests.theBundleIDIsReportedWhenAllowed`；RimeKit `propertiesRoundTrip` | |
-| `app_options`（默认表每个应用一个行为测试） | 完成 | App `AppOptionsTableTests`（默认表 20 个应用各一个测试，读 SharedSupport/squirrel.yaml，逐项检查 `ascii_mode`、`no_inline`、`inline`、`vim_mode`、`force_marked_text_for_direct_commit`）；回放 `app-options`、`app-option-inline` | 表里多一个应用或一个选项而没有对应的检查，测试就会失败。手动 A1–A23 |
+| `app_options`（默认表每个应用一个行为测试） | 完成 | App `AppOptionsTableTests`（默认表 20 个应用各一个测试，读 SharedSupport/squirrel.yaml，逐项检查 `ascii_mode`、`no_inline`、`inline`、`vim_mode`、`force_marked_text_for_direct_commit`）；回放 `app-options`、`app-option-inline` | 表里多一个应用或一个选项而没有对应的检查，测试就会失败。手动 A1–A23。中书另有 `defer_direct_commit`（决定 0008） |
 
 ## 选项和属性
 
@@ -32,7 +32,7 @@
 | `vim_mode` | 完成 | 回放 `vim-mode`、`vim-mode-off` | 手动 A10 |
 | `_chord_typing` | 完成 | 回放 `chord-typing`；App `InputAdapterTests.chordReleasesReachTheLastClient` | 回放只跑假引擎：测试方案没有并击，前端的计时和释放都覆盖了 |
 | `_linear` / `_vertical` | 完成 | 回放 `layout-options`；App `SessionConfigurationTests` | 和鼠须管一样每次按键前写入 |
-| `force_marked_text_for_direct_commit` | 完成 | Core `InputSessionTests.forcedMarkedTextPrecedesADirectCommit`、`committingAfterMarkedTextNeedsNoForcing` | 手动 A6 |
+| `force_marked_text_for_direct_commit` | 完成 | Core `InputSessionTests.forcedMarkedTextPrecedesADirectCommit`、`committingAfterMarkedTextNeedsNoForcing`；App `DirectCommitTests` | 手动 A6。有意不同：在自带 Chromium 的应用里，标点等按键结束再上屏（决定 0008），手动 V5–V9 |
 | `client_app` | 完成 | Core `InputSessionTests.theBundleIDIsReportedWhenAllowed`、`appOptionsAreSetWhenTheSessionStarts`；RimeKit `propertiesRoundTrip` | |
 | `_comment_highlight` / `_comment_warning` | 完成 | Core `ReservedPropertyTests`；回放 `reserved-properties`；UI `CandidatePanelTests.commentMarksFromTheSnapshotReachTheDrawing`、`PanelTextTests.accentAndWarningColourUnhighlightedComments` | |
 | `_refresh_ui` | 完成 | 回放 `reserved-properties`；App `InputAdapterTests.aPluginsRefreshRedrawsTheWindow` | |
@@ -48,7 +48,7 @@
 | 鼠标：点击、悬停、点输入码、翻页箭头 | 完成 | UI `CandidatePanelTests`（`clickingACandidateSelectsIt`、`releasingOnAnotherCandidateSelectsNothing`、`hoveringHighlightsOnlyInTheWindow`、`pagingArrowsPage`、`clickingThePreeditMovesTheCaretOneStep`）、`PanelHitTests`；App `InputAdapterTests`（`clickingACandidateCommitsIt`、`clickingThePreeditMovesTheCaret`、`requestsGoToTheClientShownLast`） | 有意不同：候选的整个格子都能点，不只是文字；没完成的点击不改高亮，也不选（决定 0007） |
 | 滚轮和轻扫翻页（竖排时对调） | 完成 | UI `ScrollPagerTests`；App `InputAdapterTests.scrollingPagesTheCandidates` | |
 | 状态消息约 1.2 秒 | 完成 | 只有超过 10 个字的提示留得更久（决定 0007）。UI `CandidatePanelTests.statusMessagesHideByThemselves`、`longMessagesStayLonger`、`candidatesReplaceTheStatusMessage`；App `InputAdapterTests.statusIsShownNearTheCaret` | |
-| 候选窗位置 | 完成 | UI `SquirrelPlacementTests`（47 个场景、72 次显示和隐藏，和鼠须管 46962d2 的 `SquirrelPanel` 算出的窗口位置比，除了一步有意不同，误差都在 0.001 点以内）、`PanelPlacementTests`、`PanelHoldTests` | 有意不同：文字横写时，一个词没打完，窗口不来回跳（决定 0007）。另有手动 F1–F5 |
+| 候选窗位置 | 完成 | UI `SquirrelPlacementTests`（47 个场景、72 次显示和隐藏，和鼠须管 46962d2 的 `SquirrelPanel` 算出的窗口位置比，除了一步有意不同，误差都在 0.001 点以内）、`PanelPlacementTests`、`PanelHoldTests`；App `CaretFinderTests` | 有意不同：文字横写时，一个词没打完，窗口不来回跳；应用说不清光标在哪里时，窗口不跑到角落（决定 0007）。另有手动 F1–F5 |
 | 方案 `style` 切换 | 完成 | App `FrontendConfigTests.aSchemasStyleOverridesSquirrelYAML`（真 librime：方案的 style 盖过 squirrel.yaml，外观和会话的显示方式都跟着变）、`InputAdapterTests.theSessionsSchemaIsReported`；Core `InputSessionTests.theSchemaIsReportedOncePerSession`；Config `LibrimeConfigTests.schemaStyleThroughLibrime` | |
 | 失焦、切换输入法、脚本切走时上屏 | 完成 | 回放 `commit-composition`；App `InputAdapterTests.deactivatingNeverDropsText`、`finishingCommitsToTheLastClient`、`InputSourceInstallerTests.scribeIsCurrentInEitherMode` | 手动 B10、B11、B13 |
 | 输入法菜单 | 完成 | App `menuOffersTheMaintenanceCommandsInOrder`、`everyLanguageHasEveryString` | 手动 B12 |

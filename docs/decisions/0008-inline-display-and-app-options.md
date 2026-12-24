@@ -11,6 +11,7 @@
 - `app_options` 里的每一项都直接设成会话的 Rime 选项（`ascii_mode`、`inline`、`no_inline`、`vim_mode`、`force_marked_text_for_direct_commit` 等），在新建会话时、以及客户端应用变了时设置，和鼠须管一样。开了 `unsafe/report_bundleid` 时，同时把 bundle ID 设成会话的 `client_app` 属性。
 - 每次按键前，把候选窗的排列方式写进 `_linear`、`_vertical` 两个选项，方案可以按它调整按键。
 - 开了 `force_marked_text_for_direct_commit` 时，没有标记文字就直接上屏的文字，先设成标记文字再上屏（Alacritty 需要这样）。
+- 在自带 Chromium 的应用里，没有标记文字就直接上屏的单个字符等按键结束以后再上屏，见「等按键结束再上屏」。
 
 ## 原因
 
@@ -20,6 +21,24 @@
 ## 测试
 
 回放 `Tests/Fixtures/replays/inline-*.replay`、`app-option*.replay`、`layout-options.replay` 同时跑假引擎和真 librime，新增的 `@style`、`@app` 指令和 `panel-preedit` 断言见 `Replay.swift`。
+
+## 等按键结束再上屏
+
+0.3.1 起，和鼠须管不同。
+
+没有标记文字时，一个键直接上屏的文字如果只有一个 UTF-16 单元，Chromium 会把它当成这个键打出的字，交给网页的是这个键自己的事件。VS Code、Cursor、Claude 的终端都用 xterm.js，它从事件里读到「,」，就不要后面的「，」了（[xterm.js#4486](https://github.com/xtermjs/xterm.js/issues/4486)、[squirrel#1171](https://github.com/rime/squirrel/pull/1171)）。「……」「——」有两个单元，没有这个问题。
+
+- **做法**：按键时把「，」设成标记文字，光标在它后面；`handle` 返回 8 毫秒以后再上屏。按键结束时客户端里有标记文字，Chromium 就按输入法组字通知网页，终端收到的是「，」。
+- **什么时候**：正在处理按键，上屏的文字只有一个单元，而且不是这个键本来打出的字符，之前没有标记文字，之后也没有新的。并击、鼠标选字这些不在按键里的上屏照旧。`force_marked_text_for_direct_commit` 也照旧，在同一个键里标记并上屏：Alacritty 这类应用在两个键之间收到文字，会吞掉下一个键。
+- **为什么是 8 毫秒**：放到下一轮运行循环太早，InputMethodKit 会把它和按键的结果一起交给客户端，还在这个键里面。客户端通常不到 0.1 毫秒就结束，机器很忙时最多 7 毫秒左右（实测 1.8 万次，满载时有两次更久）。赶早了也只是和以前一样得到「,」。延迟从 `handle` 返回算起，用严格的 GCD 计时器：`Timer` 和 `asyncAfter` 会再晚 1 到 2 毫秒。
+- **不打乱顺序**：下一个键（包括单按修饰键，这样 ⌘K 照常生效）、失焦、提交、关闭之前，都先把等着的字上屏。先清掉记录再上屏，因为 InputMethodKit 等客户端的时候可能又送来一个键。
+- **不多打**：计时器到点时，先问客户端还有没有标记文字。没有，说明焦点已经换了或者网页已经重新载入，那个字已经留在原处，再上屏就会多一个，还可能打进别的输入框。
+- **哪些应用**：看应用包里有没有 Chromium 的资源文件（`Contents/Frameworks/*.framework/Resources/resources.pak`），不列名单。框架的名字各家不同，新的应用也一直在出现；`app_options` 也不行，用户的 `squirrel.yaml` 可能把整张表换掉，雾凇拼音就清空了它。只看装在主目录和外接磁盘以外（或 `~/Applications`）的应用，免得系统弹窗问用户要访问权限。每个应用只看一次，不到 1 毫秒，在激活时做。
+- **浏览器不算**（登记了 `http` 的应用，和从浏览器安装的网页应用）：网页看到的事件变了，每次输入都改写内容的网页会多出一个标点，按键就生成标签的网页会漏掉一个。`app_options/<bundle ID>/defer_direct_commit` 可以逐个应用打开或关掉。
+
+没有采用的做法：在同一个键里先标记再上屏，终端收到的还是「,」；把键盘布局换成系统拼音用的那种（fcitx5-macos 和 [squirrel#1182](https://github.com/rime/squirrel/pull/1182)），用别的键盘布局的人会受影响，也管不到引号；先放一个空格占位，网页提前结束组字时会丢掉标点。
+
+已知的不足：网页忙得连续几十毫秒没有反应时，紧接着按下的回车可能先到，终端会少一个标点，「……」以前也这样；在编辑框里，一个标点多一步撤销。
 
 ## 插件的保留属性
 
