@@ -70,6 +70,8 @@ enum PanelPlacement {
         /// The longest line seen while this panel stays up (Squirrel's
         /// `maxHeight`); 0 at first.
         var memorizedLength: CGFloat = 0
+        /// From the last placement; nil at first.
+        var hold: Hold?
     }
 
     struct Placement: Equatable {
@@ -79,10 +81,41 @@ enum PanelPlacement {
         /// than `Input.size` when a vertical panel keeps its longest length.
         var size: CGSize
         var memorizedLength: CGFloat
+        /// For the next placement; nil where nothing is held.
+        var hold: Hold?
+    }
+
+    /// What `memorize_size` keeps of a panel of horizontal text, so that it
+    /// stays put near the right and the bottom edge of the screen while one
+    /// word is typed. Squirrel places it afresh with every key, so candidate 1
+    /// moves with the width, and the panel jumps over the line with its number
+    /// of rows.
+    struct Hold: Equatable {
+        /// The caret and the screen this is for.
+        var caret: CGRect
+        var screen: CGRect
+        /// The leftmost x the right edge has pushed the panel to.
+        var x = CGFloat.infinity
+        /// The panel went above the caret, for want of room below.
+        var isAbove = false
+
+        /// Whether the word is still where it was. Only the caret's left edge
+        /// and its line tell: some apps report the box of the first character
+        /// and some of all of them, so its width and height change with what
+        /// is typed, and browsers round it to whole points. After a commit the
+        /// rest of the input starts further along the line or on another one,
+        /// and the panel has to follow.
+        func applies(to caret: CGRect, on screen: CGRect) -> Bool {
+            let noise: CGFloat = 1
+            return screen == self.screen
+                && abs(caret.minX - self.caret.minX) <= noise
+                && abs(caret.midY - self.caret.midY) <= max(caret.height, self.caret.height) / 2 + noise
+        }
     }
 
     /// Where the panel goes: below the caret, or for vertical text left of
-    /// it, flipped and pushed back inside the screen as needed.
+    /// it, flipped and pushed back inside the screen as needed, and then held
+    /// there.
     static func place(_ input: Input) -> Placement {
         let screen = input.screen
         let caret = input.caret
@@ -116,6 +149,7 @@ enum PanelPlacement {
         }
 
         var frame = CGRect(origin: .zero, size: size)
+        var hold: Hold?
         if input.vertical {
             // Stay on one side of the caret so the panel does not jump.
             if caretHeightOnScreen >= 0.5 {
@@ -129,6 +163,16 @@ enum PanelPlacement {
             }
         } else {
             frame.origin = CGPoint(x: caret.minX - input.pagingOffset, y: caret.minY - caretGap - frame.height)
+            if input.memorizeSize {
+                hold = if let last = input.hold, last.applies(to: caret, on: screen) { last } else { Hold(caret: caret, screen: screen) }
+            }
+        }
+        let nextToCaret = frame.origin
+        if let hold {
+            frame.origin.x = min(frame.minX, hold.x)
+            if hold.isAbove && caret.maxY + caretGap + frame.height <= screen.maxY {
+                frame.origin.y = caret.maxY + caretGap
+            }
         }
 
         if frame.maxX > screen.maxX { frame.origin.x = screen.maxX - frame.width }
@@ -138,6 +182,9 @@ enum PanelPlacement {
         }
         if frame.maxY > screen.maxY { frame.origin.y = screen.maxY - frame.height }
         if frame.minY < screen.minY { frame.origin.y = screen.minY }
-        return Placement(frame: frame, size: size, memorizedLength: memorizedLength)
+
+        if frame.minX < nextToCaret.x { hold?.x = frame.minX }
+        hold?.isAbove = frame.minY > nextToCaret.y
+        return Placement(frame: frame, size: size, memorizedLength: memorizedLength, hold: hold)
     }
 }

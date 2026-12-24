@@ -51,6 +51,8 @@ public final class CandidatePanel {
     private(set) var displayedIndex = 0
     private var pressedPage: PageDirection?
     private var memorizedLength: CGFloat = 0
+    /// Where the window stays while one word is typed.
+    private var hold: PanelPlacement.Hold?
     private var scrollPager = ScrollPager()
     private var statusTask: Task<Void, Never>?
 
@@ -102,6 +104,8 @@ public final class CandidatePanel {
         self.caretRect = caretRect
         highlightedIndex = -1
         display(highlighting: -1)
+        // The size of a message says nothing about where candidates should go.
+        hold = nil
         let duration = duration(ofStatus: message)
         statusTask = Task { [weak self] in
             try? await Task.sleep(for: duration)
@@ -123,6 +127,7 @@ public final class CandidatePanel {
         }
         isVisible = false
         memorizedLength = 0
+        hold = nil
         pressedPage = nil
         highlightedIndex = 0
         displayedIndex = 0
@@ -175,9 +180,11 @@ public final class CandidatePanel {
             memorizeSize: theme.memorizeSize,
             edgeInset: theme.edgeInset,
             pagingOffset: theme.pagingOffset,
-            memorizedLength: memorizedLength
+            memorizedLength: memorizedLength,
+            hold: hold
         ))
         memorizedLength = placement.memorizedLength
+        hold = placement.hold
         self.placement = placement
 
         window.appearance = windowAppearance
