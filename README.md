@@ -43,7 +43,7 @@
    - `~/Library/Scribe`：你的配置和用户词，想以后再用就留着；导入过配置的话，旁边还有导入前的备份 `Scribe backup <日期>`；
    - `~/Library/Logs/Scribe`：日志；
    - `~/Library/Caches/io.github.itvx.inputmethod.Scribe` 和 `~/Library/HTTPStorages/io.github.itvx.inputmethod.Scribe`：检查更新留下的缓存；
-   - `~/Library/Application Support/io.github.itvx.inputmethod.Scribe.Settings`：更新时暂存的设置草稿，不一定有；
+   - `~/Library/Application Support/io.github.itvx.inputmethod.Scribe.Settings`：没保存的设置草稿，不一定有；
    - 中书和中书设置的偏好设置：`defaults delete io.github.itvx.inputmethod.Scribe` 和 `defaults delete io.github.itvx.inputmethod.Scribe.Settings`；
    - 安装记录：`sudo pkgutil --forget io.github.itvx.inputmethod.Scribe`。
 
