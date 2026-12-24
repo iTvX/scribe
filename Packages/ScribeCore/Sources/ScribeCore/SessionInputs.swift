@@ -11,18 +11,17 @@ public enum PageDirection: Equatable, Sendable {
     case down
 }
 
-/// Schedules the release of chord keys. The app uses a run-loop timer; tests
-/// fire it by hand.
+/// Calls back once, after a delay. Tests fire it by hand.
 @MainActor
-public protocol ChordTimer: AnyObject {
+public protocol OneShotTimer: AnyObject {
     /// Replaces any pending firing.
     func start(after interval: TimeInterval, _ fire: @escaping @MainActor () -> Void)
     func cancel()
 }
 
-/// A chord timer that fires only when told to.
+/// A timer that fires only when told to.
 @MainActor
-public final class ManualChordTimer: ChordTimer {
+public final class ManualTimer: OneShotTimer {
     private var pending: (@MainActor () -> Void)?
 
     public init() {}
