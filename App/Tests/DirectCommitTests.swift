@@ -11,7 +11,7 @@ import Testing
     let log = CallLog()
     let engine = FakeRimeEngine()
     let chordTimer = ManualTimer()
-    let commitTimer = ManualTimer()
+    let keyEndTimer = ManualTimer()
     let session: InputSession
 
     init() {
@@ -20,7 +20,7 @@ import Testing
     }
 
     func adapter(for engine: ClientEngine, options: [String: Bool] = [:]) -> InputAdapter {
-        let adapter = InputAdapter(testing: session, candidates: log, engine: engine, commitTimer: commitTimer)
+        let adapter = InputAdapter(testing: session, candidates: log, engine: engine, keyEndTimer: keyEndTimer)
         adapter.configuration.appOptions = AppOptions(byBundleID: [log.bundleIdentifier: options])
         return adapter
     }
@@ -37,12 +37,12 @@ import Testing
     @Test func aChromiumAppGetsItOnceTheKeyIsOver() {
         let adapter = adapter(for: .chromiumApp)
         // The delay counts from the answer, so nothing may come after this.
-        adapter.onStateChange = { #expect(!commitTimer.isPending) }
+        adapter.onStateChange = { #expect(!keyEndTimer.isPending) }
         #expect(adapter.handle(comma, client: log))
         #expect(log.calls == ["mark ，|1"])
-        commitTimer.fire()
+        keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，"])
-        #expect(!commitTimer.isPending)
+        #expect(!keyEndTimer.isPending)
     }
 
     /// Pages that act on every key or change are common in a browser, and
@@ -51,13 +51,13 @@ import Testing
     func otherAppsGetItWithTheKey(engine: ClientEngine) {
         #expect(adapter(for: engine).handle(comma, client: log))
         #expect(log.calls == ["insert ，"])
-        #expect(!commitTimer.isPending)
+        #expect(!keyEndTimer.isPending)
     }
 
     @Test func theAppOptionWins() {
         _ = adapter(for: .chromiumBrowser, options: ["defer_direct_commit": true]).handle(comma, client: log)
         #expect(log.calls == ["mark ，|1"])
-        commitTimer.fire()
+        keyEndTimer.fire()
         log.calls.removeAll()
         _ = adapter(for: .chromiumApp, options: ["defer_direct_commit": false]).handle(comma, client: log)
         #expect(log.calls == ["insert ，"])
@@ -78,7 +78,6 @@ import Testing
         log.calls.removeAll()
         _ = adapter.handle(key(" ", code: 49), client: log)
         #expect(log.calls == ["insert 你", "hide"])
-        #expect(!commitTimer.isPending)
     }
 
     @Test func whatTheKeyTypesAnywayIsInsertedWithTheKey() {
@@ -91,7 +90,7 @@ import Testing
     @Test func markingAndInsertingInOneKeyStaysAsItIs() {
         _ = adapter(for: .chromiumApp, options: ["force_marked_text_for_direct_commit": true]).handle(comma, client: log)
         #expect(log.calls.suffix(2) == ["mark ，|1", "insert ，"])
-        #expect(!commitTimer.isPending)
+        #expect(!keyEndTimer.isPending)
     }
 
     @Test func theNextKeyFindsItInserted() {
@@ -101,7 +100,6 @@ import Testing
         #expect(log.calls == ["mark ，|1", "insert ，", "mark ，|1"])
         _ = adapter.handle(letter, client: log)
         #expect(log.calls.dropFirst(3) == ["insert ，", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
-        #expect(!commitTimer.isPending)
     }
 
     /// With text still marked, Chromium would not carry out Command-K.
@@ -110,7 +108,7 @@ import Testing
         _ = adapter.handle(comma, client: log)
         #expect(!adapter.handle(command, client: log))
         #expect(log.calls == ["mark ，|1", "insert ，"])
-        #expect(!commitTimer.isPending)
+        #expect(!keyEndTimer.isPending)
     }
 
     @Test(arguments: ["commit", "deactivate", "finish", "close"])
@@ -125,7 +123,7 @@ import Testing
         }
         #expect(log.calls.prefix(2) == ["mark ，|1", "insert ，"])
         #expect(log.calls.filter { $0.hasPrefix("insert") }.count == 1)
-        #expect(!commitTimer.isPending)
+        #expect(!keyEndTimer.isPending)
     }
 
     /// Text that comes without a key goes behind it.
@@ -140,15 +138,41 @@ import Testing
     @Test func theTimerLeavesAFieldAloneThatHasNothingMarked() {
         let adapter = adapter(for: .chromiumApp)
         _ = adapter.handle(comma, client: log)
-        log.hasMarkedText = false
-        commitTimer.fire()
+        log.isMarked = false
+        keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1"])
         // It does not come back with the next key either.
         _ = adapter.handle(command, client: log)
         #expect(log.calls == ["mark ，|1"])
     }
 
-    /// InputMethodKit can bring the next key while it waits for the client.
+    // InputMethodKit can bring the next key while it waits for the client.
+
+    @Test func aKeyDuringTheQuestionFindsItInserted() {
+        let adapter = adapter(for: .chromiumApp)
+        _ = adapter.handle(comma, client: log)
+        log.onQuestion = {
+            log.onQuestion = nil
+            _ = adapter.handle(letter, client: log)
+        }
+        keyEndTimer.fire()
+        #expect(log.calls == ["mark ，|1", "insert ，", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
+    }
+
+    /// The second comma has to wait for the end of its own key.
+    @Test func aCommitDuringTheQuestionWaitsItsOwnTime() {
+        let adapter = adapter(for: .chromiumApp)
+        _ = adapter.handle(comma, client: log)
+        log.onQuestion = {
+            log.onQuestion = nil
+            _ = adapter.handle(comma, client: log)
+        }
+        keyEndTimer.fire()
+        #expect(log.calls == ["mark ，|1", "insert ，", "mark ，|1"])
+        keyEndTimer.fire()
+        #expect(log.calls == ["mark ，|1", "insert ，", "mark ，|1", "insert ，"])
+    }
+
     @Test func aKeyDuringTheInsertionDoesNotInsertItAgain() {
         let adapter = adapter(for: .chromiumApp)
         _ = adapter.handle(comma, client: log)
@@ -156,7 +180,7 @@ import Testing
             log.onInsert = nil
             _ = adapter.handle(command, client: log)
         }
-        commitTimer.fire()
+        keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，"])
     }
 
@@ -167,6 +191,6 @@ import Testing
         _ = adapter.handle(key("a", code: 0), client: log)
         chordTimer.fire()
         #expect(log.calls == ["insert a"])
-        #expect(!commitTimer.isPending)
+        #expect(!keyEndTimer.isPending)
     }
 }

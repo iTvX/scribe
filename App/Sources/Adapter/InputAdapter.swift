@@ -122,7 +122,7 @@ final class InputAdapter {
 
     /// How long a client may take to end a key event after it got the answer:
     /// up to 7 ms on a busy Mac. Short enough not to be seen.
-    private static let commitDelay: TimeInterval = 0.008
+    private static let keyEndDelay: TimeInterval = 0.008
 
     private let session: InputSession
     private let candidates: CandidatePresenting
@@ -143,13 +143,16 @@ final class InputAdapter {
     private var client: TextClient?
     /// How many UTF-16 units are marked in the client.
     private var markedLength = 0
-    var caret = CaretFinder()
+    let caret = CaretFinder()
     /// Finds out what draws an app's text.
     var engine: (_ bundleID: String) -> ClientEngine = { ClientEngines.shared.engine(of: $0) }
     /// A commit that waits for the client to end the key event, marked in the
     /// client until then; see `mustWait`.
-    private var waitingCommit: (text: String, client: TextClient)?
-    private let commitTimer: OneShotTimer
+    private var waitingCommit: WaitingCommit?
+    /// The candidates of a word whose place is checked then; see
+    /// `CaretFinder.check`.
+    private var uncheckedWindow: UncheckedWindow?
+    private let keyEndTimer: OneShotTimer
     /// The service owns focus across controllers; a late old controller may
     /// still commit to its client, but must not touch the shared window.
     var canPresent: () -> Bool = { true }
@@ -172,10 +175,10 @@ final class InputAdapter {
         set { session.onSchemaChange = newValue }
     }
 
-    init(session: InputSession, candidates: CandidatePresenting, commitTimer: OneShotTimer = StrictTimer()) {
+    init(session: InputSession, candidates: CandidatePresenting, keyEndTimer: OneShotTimer = StrictTimer()) {
         self.session = session
         self.candidates = candidates
-        self.commitTimer = commitTimer
+        self.keyEndTimer = keyEndTimer
         session.onAsyncActions = { [weak self] actions in
             guard let self, let client = self.client else { return }
             self.apply(actions, to: client)
@@ -268,11 +271,7 @@ final class InputAdapter {
         defer {
             onStateChange?()
             // Last, since the delay counts from the answer to the client.
-            if waitingCommit != nil {
-                commitTimer.start(after: Self.commitDelay) { [weak self] in
-                    self?.insertWaitingCommit(ifStillMarked: true)
-                }
-            }
+            startKeyEndTimer()
         }
         session.setClientApp(configuration.clientApp(client.bundleIdentifier))
         switch input.kind {
@@ -367,16 +366,71 @@ final class InputAdapter {
         return configuration.appOptions.options(for: bundleID)["defer_direct_commit"] ?? (engine(bundleID) == .chromiumApp)
     }
 
+    /// A class, so that one commit can be told from the next.
+    private final class WaitingCommit {
+        let text: String
+        let client: TextClient
+
+        init(text: String, client: TextClient) {
+            self.text = text
+            self.client = client
+        }
+    }
+
     /// Inserts the commit that waits, before anything else reaches the client.
-    private func insertWaitingCommit(ifStillMarked: Bool = false) {
-        guard let (text, client) = waitingCommit else { return }
-        // Before the client gets it: InputMethodKit may call in again while it
-        // waits for the client.
+    private func insertWaitingCommit() {
+        guard let commit = waitingCommit else { return }
+        // Before the client gets it: InputMethodKit can bring the next key
+        // while it waits for the client.
         waitingCommit = nil
-        commitTimer.cancel()
+        keyEndTimer.cancel()
+        commit.client.insertText(commit.text)
+    }
+
+    private func startKeyEndTimer() {
+        guard waitingCommit != nil || uncheckedWindow != nil else { return }
+        keyEndTimer.start(after: Self.keyEndDelay) { [weak self] in
+            guard let self else { return }
+            // Never both: a commit waits only when nothing is being composed.
+            // What a key leaves here while the client is asked has a time of
+            // its own.
+            if waitingCommit != nil {
+                finishWaitingCommit()
+            } else {
+                checkWindow()
+            }
+        }
+    }
+
+    private func finishWaitingCommit() {
+        guard let commit = waitingCommit else { return }
         // When the focus moves or the page goes, the text stays where it was.
-        if ifStillMarked, !client.hasMarkedText { return }
-        client.insertText(text)
+        let isStillMarked = commit.client.hasMarkedText
+        // A key that came in meanwhile has inserted it, and may have left
+        // another.
+        guard commit === waitingCommit else { return }
+        if isStillMarked {
+            insertWaitingCommit()
+        } else {
+            waitingCommit = nil
+        }
+    }
+
+    private struct UncheckedWindow {
+        var snapshot: CandidateSnapshot
+        var client: TextClient
+        /// Nil until Chromium knows a place for it.
+        var shownAt: NSRect?
+    }
+
+    private func checkWindow() {
+        guard let client = uncheckedWindow?.client, let rect = caret.check(in: client) else { return }
+        // A key that came in meanwhile has left newer candidates, or none.
+        guard let window = uncheckedWindow else { return }
+        uncheckedWindow = nil
+        if canPresent(), rect != window.shownAt {
+            show(window.snapshot, near: rect)
+        }
     }
 
     /// Commits what was typed, unconverted, as when the client loses focus.
@@ -440,6 +494,7 @@ final class InputAdapter {
     /// The input method is no longer active for this client.
     func deactivate(client: TextClient) {
         commitComposition(client: client)
+        uncheckedWindow = nil
         if canPresent() {
             candidates.hide()
             candidates.delegate = nil
@@ -455,6 +510,7 @@ final class InputAdapter {
 
     func close() {
         insertWaitingCommit()
+        uncheckedWindow = nil
         session.close()
         // Another controller may already own the shared window by the time
         // this controller's asynchronous teardown runs.
@@ -471,7 +527,7 @@ final class InputAdapter {
             switch action {
             case .commit(let text) where commitWaits:
                 client.setMarkedText(MarkedText(text: text, caret: text.utf16.count, selectionStart: nil))
-                waitingCommit = (text, client)
+                waitingCommit = WaitingCommit(text: text, client: client)
             case .commit(let text):
                 insertWaitingCommit()
                 client.insertText(text)
@@ -485,30 +541,48 @@ final class InputAdapter {
                 markedLength = marked.text.utf16.count
             case .showCandidates(let snapshot) where snapshot.entries.isEmpty && snapshot.preedit?.text.isEmpty ?? true:
                 // No candidates, and the input is shown inline: nothing to show.
+                uncheckedWindow = nil
                 guard canPresent() else { continue }
                 candidates.hide()
             case .showCandidates(let snapshot):
+                uncheckedWindow = nil
                 guard canPresent() else { continue }
-                // The window shows this client's candidates, so clicks in it
-                // are for this client.
-                candidates.delegate = self
-                candidates.show(snapshot, near: caretRect(in: client))
+                if markedLength > 0, caret.needsCheck {
+                    // Shown now if there is a place for it, and moved if that
+                    // turns out to be wrong.
+                    let rect = caret.wordRect
+                    if let rect {
+                        show(snapshot, near: rect)
+                    }
+                    uncheckedWindow = UncheckedWindow(snapshot: snapshot, client: client, shownAt: rect)
+                    startKeyEndTimer()
+                } else if let rect = caretRect(in: client) {
+                    show(snapshot, near: rect)
+                }
             case .hideCandidates:
+                uncheckedWindow = nil
                 guard canPresent() else { continue }
                 candidates.hide()
             case .showStatus(let message):
-                guard canPresent() else { continue }
+                guard canPresent(), let rect = caretRect(in: client) else { continue }
                 candidates.delegate = self
-                candidates.showStatus(message, near: caretRect(in: client))
+                candidates.showStatus(message, near: rect)
             }
         }
+    }
+
+    private func show(_ snapshot: CandidateSnapshot, near rect: NSRect) {
+        // The window shows this client's candidates, so clicks in it are for
+        // this client.
+        candidates.delegate = self
+        candidates.show(snapshot, near: rect)
     }
 
     private func isChromium(_ client: TextClient) -> Bool {
         engine(client.bundleIdentifier) != .other
     }
 
-    private func caretRect(in client: TextClient) -> NSRect {
+    private func caretRect(in client: TextClient) -> NSRect? {
         caret.rect(in: client, isChromium: isChromium(client), markedLength: markedLength)
     }
 }

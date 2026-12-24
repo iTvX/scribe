@@ -13,27 +13,34 @@ final class CallLog: TextClient, CandidatePresenting {
     var calls: [String] = []
     weak var delegate: (any CandidatePanelDelegate)?
     var bundleIdentifier = "com.example.Editor"
-    var hasMarkedText = false
+    var isMarked = false
     /// Where the client says a character is.
     var caret: (_ index: Int) -> CaretFinder.Answer = { _ in .init(rect: NSRect(x: 100, y: 400, width: 1, height: 18)) }
     /// Where the window was last shown.
     var shownAt: NSRect?
-    /// What else happens while the client takes the text.
+    /// What else happens while the client takes text or is asked something.
     var onInsert: (() -> Void)?
+    var onQuestion: (() -> Void)?
 
     func insertText(_ text: String) {
         calls.append("insert \(text)")
-        hasMarkedText = false
+        isMarked = false
         onInsert?()
     }
 
     func setMarkedText(_ text: MarkedText) {
         calls.append("mark \(text.text)|\(text.caret)")
-        hasMarkedText = !text.text.isEmpty
+        isMarked = !text.text.isEmpty
+    }
+
+    var hasMarkedText: Bool {
+        onQuestion?()
+        return isMarked
     }
 
     func caret(at index: Int) -> CaretFinder.Answer {
         calls.append(index == 0 ? "caret" : "caret \(index)")
+        onQuestion?()
         return caret(index)
     }
 
@@ -57,9 +64,9 @@ extension InputAdapter {
     /// the tests run on.
     convenience init(
         testing session: InputSession, candidates: CandidatePresenting,
-        engine: ClientEngine = .other, commitTimer: OneShotTimer = ManualTimer()
+        engine: ClientEngine = .other, keyEndTimer: OneShotTimer = ManualTimer()
     ) {
-        self.init(session: session, candidates: candidates, commitTimer: commitTimer)
+        self.init(session: session, candidates: candidates, keyEndTimer: keyEndTimer)
         self.engine = { _ in engine }
         caret.screens = { [NSRect(x: 0, y: 0, width: 1512, height: 982)] }
         caret.activeScreen = { NSRect(x: 0, y: 0, width: 1512, height: 982) }

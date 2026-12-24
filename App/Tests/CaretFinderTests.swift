@@ -9,6 +9,7 @@ import Testing
 @Suite struct CaretFinderTests {
     let log = CallLog()
     let session = InputSession(engine: FakeRimeEngine())
+    let keyEndTimer = ManualTimer()
     let caret = NSRect(x: 100, y: 400, width: 1, height: 18)
     /// Two screens side by side.
     let screens = [NSRect(x: 0, y: 0, width: 1000, height: 800), NSRect(x: 1000, y: 0, width: 1000, height: 800)]
@@ -17,7 +18,7 @@ import Testing
     nonisolated static let nothing = CaretFinder.Answer(rect: .zero)
 
     func adapter(for engine: ClientEngine = .other) -> InputAdapter {
-        let adapter = InputAdapter(testing: session, candidates: log, engine: engine)
+        let adapter = InputAdapter(testing: session, candidates: log, engine: engine, keyEndTimer: keyEndTimer)
         adapter.caret.screens = { [screens] in screens }
         adapter.caret.activeScreen = { [screens] in screens[0] }
         adapter.caret.mouse = { NSPoint(x: 700, y: 500) }
@@ -45,52 +46,196 @@ import Testing
         #expect(log.shownAt == caret)
     }
 
-    /// The page gets the mark late, and until then Chromium answers for an
-    /// empty field with the corner of the page.
-    @Test(arguments: [ClientEngine.chromiumApp, .chromiumBrowser])
-    func chromiumIsAskedBeforeTheMark(engine: ClientEngine) {
-        log.caret = { [log, caret] index in
-            log.hasMarkedText && index == 0 ? .init(rect: NSRect(x: 20, y: 700, width: 1, height: 12), hasHeight: false) : .init(rect: caret)
+    // Chromium.
+
+    /// What the client says before the first mark, after the key, and about
+    /// the last character. During a key nobody asks for the first one.
+    func answer(before: CaretFinder.Answer, after: CaretFinder.Answer, last: CaretFinder.Answer? = nil) {
+        log.caret = { [log] index in
+            index > 0 ? last ?? after : log.isMarked ? after : before
         }
+    }
+
+    @Test(arguments: [ClientEngine.chromiumApp, .chromiumBrowser])
+    func chromiumIsAskedBeforeTheMarkAndAfterTheKey(engine: ClientEngine) {
         let adapter = adapter(for: engine)
-        type("nih", with: adapter)
-        #expect(questions == ["caret", "mark n|1", "mark ni|2", "caret 1", "mark ni h|4"])
+        type("n", with: adapter)
+        #expect(log.calls == ["caret", "mark n|1", "show 你好 你 泥 呢 尼"])
+        keyEndTimer.fire()
+        #expect(log.calls.dropFirst(3) == ["caret"])
         #expect(log.shownAt == caret)
         // Every word anew.
         log.calls.removeAll()
         type(" n", with: adapter)
-        #expect(questions == ["insert 你", "caret", "mark n|1"])
+        #expect(log.calls == ["insert 你好", "hide", "caret", "mark n|1", "show 你好 你 泥 呢 尼"])
+        keyEndTimer.fire()
+        #expect(log.calls.dropFirst(5) == ["caret"])
     }
 
-    /// Chromium 150 gives a field in the frame of another site only half the
-    /// way to the frame, until something was typed there.
-    @Test func aWrongFirstAnswerIsCorrectedOnce() {
-        log.caret = { [caret] in .init(rect: $0 == 0 ? caret.offsetBy(dx: -42, dy: 52) : caret.offsetBy(dx: 9, dy: 0)) }
+    /// As in the terminal of VS Code after letters typed without marks.
+    @Test func whatChromiumDoesNotKnowBeforeTheMarkWaitsForTheKeyToEnd() {
+        answer(before: Self.nothing, after: .init(rect: caret))
         let adapter = adapter(for: .chromiumApp)
         type("n", with: adapter)
-        #expect(log.shownAt == caret.offsetBy(dx: -42, dy: 52))
-        type("i", with: adapter)
-        #expect(log.shownAt == caret.offsetBy(dx: 9, dy: 0))
-        type("hao", with: adapter)
-        #expect(log.shownAt == caret.offsetBy(dx: 9, dy: 0))
-        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret 1"])
-    }
-
-    /// xterm.js puts every word but the first of a line a little too far to
-    /// the right, and a window that jumps with each word would be worse.
-    @Test(arguments: [9, -22, -99])
-    func aSmallDifferenceDoesNotMoveTheWindow(distance: CGFloat) {
-        log.caret = { [caret] in .init(rect: $0 == 0 ? caret : caret.offsetBy(dx: distance, dy: 1)) }
-        type("ni", with: adapter(for: .chromiumApp))
+        #expect(log.calls == ["caret", "mark n|1"])
+        keyEndTimer.fire()
+        #expect(log.calls.dropFirst(2) == ["caret", "show 你好 你 泥 呢 尼"])
         #expect(log.shownAt == caret)
     }
 
-    @Test(arguments: [-101, 101])
-    func aLargeOneDoes(distance: CGFloat) {
-        log.caret = { [caret] in .init(rect: $0 == 0 ? caret : caret.offsetBy(dx: distance, dy: 0)) }
-        type("ni", with: adapter(for: .chromiumApp))
-        #expect(log.shownAt == caret.offsetBy(dx: distance, dy: 0))
+    /// With a word composed before those letters, it still has the place
+    /// before them. A window that jumps a little with every word would be
+    /// worse than one that is a little off.
+    @Test(arguments: [(99, false), (101, true)])
+    func anOldPlaceIsCorrectedAfterTheKey(distance: CGFloat, moves: Bool) {
+        let moved = caret.offsetBy(dx: distance, dy: 1)
+        answer(before: .init(rect: caret), after: .init(rect: moved))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        #expect(log.shownAt == caret)
+        keyEndTimer.fire()
+        #expect(log.shownAt == (moves ? moved : caret))
+        #expect(log.calls.count { $0.hasPrefix("show") } == (moves ? 2 : 1))
     }
+
+    /// Chromium 156 answers for an editor with EditContext with the start of
+    /// the line once the page has got the mark.
+    @Test func aLaterPlaceFurtherLeftIsNotUsed() {
+        answer(before: .init(rect: caret), after: .init(rect: caret.offsetBy(dx: -202, dy: 2)), last: .init(rect: caret.offsetBy(dx: 9, dy: 0)))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        keyEndTimer.fire()
+        type("i", with: adapter)
+        #expect(log.shownAt == caret)
+    }
+
+    /// A field in the frame of another site gets only a part of the way to
+    /// the frame, until something was typed there. By the second letter it is
+    /// always right.
+    @Test func placesOnTwoLinesAreDecidedByTheSecondLetter() {
+        let right = caret.offsetBy(dx: 83, dy: -104)
+        answer(before: .init(rect: caret), after: .init(rect: right), last: .init(rect: right.offsetBy(dx: 9, dy: 0)))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        keyEndTimer.fire()
+        #expect(log.shownAt == caret)
+        type("i", with: adapter)
+        #expect(log.shownAt == right.offsetBy(dx: 9, dy: 0))
+        type("hao", with: adapter)
+        #expect(log.shownAt == right.offsetBy(dx: 9, dy: 0))
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret", "caret 1"])
+    }
+
+    /// Asking can wait for the page, so the next word on the line, where one
+    /// expects it, needs no third question.
+    @Test(arguments: [(NSPoint(x: 64, y: 0), false), (NSPoint(x: 300, y: 0), true), (NSPoint(x: 0, y: -18), true)])
+    func onlyAPlaceFarFromTheLastIsDoubted(move: NSPoint, isDoubted: Bool) {
+        let adapter = adapter(for: .chromiumApp)
+        type("n ", with: adapter)
+        log.calls.removeAll()
+        log.caret = { [caret] _ in .init(rect: caret.offsetBy(dx: move.x, dy: move.y)) }
+        type("n", with: adapter)
+        keyEndTimer.fire()
+        type("ih", with: adapter)
+        #expect(log.calls.filter { $0.hasPrefix("caret") } == ["caret", "caret"] + (isDoubted ? ["caret 1"] : []))
+    }
+
+    @Test func theWindowGetsTheCandidatesOfTheLastKeyBeforeTheCheck() {
+        answer(before: Self.nothing, after: .init(rect: caret))
+        let adapter = adapter(for: .chromiumApp)
+        type("ni", with: adapter)
+        #expect(log.calls == ["caret", "mark n|1", "mark ni|2"])
+        keyEndTimer.fire()
+        #expect(log.calls.dropFirst(3) == ["caret", "show 你 泥 呢 尼 逆"])
+    }
+
+    @Test(arguments: ["commit", "deactivate", "close"])
+    func aWordThatIsOverIsNotChecked(end: String) {
+        answer(before: Self.nothing, after: .init(rect: caret))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        switch end {
+        case "commit": type(" ", with: adapter)
+        case "deactivate": adapter.deactivate(client: log)
+        default: adapter.close()
+        }
+        log.calls.removeAll()
+        keyEndTimer.fire()
+        #expect(log.calls == [])
+    }
+
+    /// Another controller got the window in the meantime.
+    @Test func aWindowThatIsNoLongerItsOwnStaysAsItIs() {
+        answer(before: Self.nothing, after: .init(rect: caret))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        adapter.canPresent = { false }
+        keyEndTimer.fire()
+        #expect(log.shownAt == nil)
+        #expect(!keyEndTimer.isPending)
+    }
+
+    /// Text can also be marked without a key, as after a click on a candidate
+    /// for the first part of the input.
+    @Test func aWordThatBeginsWithoutAKeyIsCheckedToo() {
+        answer(before: Self.nothing, after: .init(rect: caret))
+        let adapter = adapter(for: .chromiumApp)
+        adapter.apply([
+            .commit("你"), .setMarkedText(MarkedText(text: "h", caret: 1, selectionStart: nil)),
+            .showCandidates(CandidateSnapshot(entries: [.init(label: "1", text: "好")])),
+        ], to: log)
+        #expect(log.shownAt == nil)
+        keyEndTimer.fire()
+        #expect(log.shownAt == caret)
+    }
+
+    // InputMethodKit can bring the next key while it waits for the answer.
+
+    @Test func theWindowGetsTheCandidatesOfAKeyDuringTheCheck() {
+        answer(before: Self.nothing, after: .init(rect: caret))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        log.onQuestion = {
+            log.onQuestion = nil
+            type("i", with: adapter)
+        }
+        keyEndTimer.fire()
+        #expect(log.calls.dropFirst(2) == ["caret", "mark ni|2", "show 你 泥 呢 尼 逆"])
+        #expect(log.shownAt == caret)
+        keyEndTimer.fire()
+        #expect(log.calls.count == 5)
+    }
+
+    @Test func aCommitDuringTheCheckLeavesNoWindow() {
+        answer(before: Self.nothing, after: .init(rect: caret))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        log.onQuestion = {
+            log.onQuestion = nil
+            type(" ", with: adapter)
+        }
+        keyEndTimer.fire()
+        #expect(log.calls.dropFirst(2) == ["caret", "insert 你好", "hide"])
+    }
+
+    /// The answer was about the word before.
+    @Test func anotherWordDuringTheCheckIsCheckedItself() {
+        let next = caret.offsetBy(dx: 0, dy: -300)
+        answer(before: Self.nothing, after: .init(rect: caret))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        log.onQuestion = {
+            log.onQuestion = nil
+            type(" n", with: adapter)
+        }
+        keyEndTimer.fire()
+        #expect(log.shownAt == nil)
+        answer(before: Self.nothing, after: .init(rect: next))
+        keyEndTimer.fire()
+        #expect(log.shownAt == next)
+    }
+
+    // Answers that say nothing.
 
     /// InputMethodKit repeats what it was told about a character first, so
     /// only another one can bring something new.
@@ -149,7 +294,9 @@ import Testing
         type("n", with: adapter())
         #expect(log.shownAt == caret)
         _ = session.clearComposition()
-        type("n", with: adapter(for: .chromiumApp))
+        let adapter = adapter(for: .chromiumApp)
+        type("n", with: adapter)
+        keyEndTimer.fire()
         #expect(log.shownAt == NSRect(x: 700, y: 490, width: 1, height: 20))
     }
 
