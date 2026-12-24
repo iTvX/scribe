@@ -6,7 +6,7 @@ enum PanelPlacement {
     /// Space between the caret and the panel.
     static let caretGap: CGFloat = 5
     /// How far left of the caret a held panel may end.
-    static let reach: CGFloat = 100
+    static let reach: CGFloat = 300
 
     /// The longest line the text may have on `screen`: a third of the screen
     /// width (a quarter of its height in vertical mode), more for larger

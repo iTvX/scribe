@@ -56,8 +56,8 @@ import Testing
     /// most of it is not.
     @Test func aShortListIsNotLeftFarFromTheCaret() {
         let caret = CGRect(x: 1300, y: 500, width: 1, height: 18)
-        let steps = [700, 500, 460, 459, 200, 120].map { Step(caret: caret, size: CGSize(width: $0, height: 30)) }
-        #expect(frames(steps).map(\.minX) == [740, 740, 740, 981, 1240, 1240])
+        let steps = [700, 500, 260, 259, 200, 120].map { Step(caret: caret, size: CGSize(width: $0, height: 30)) }
+        #expect(frames(steps).map(\.minX) == [740, 740, 740, 1181, 1181, 1181])
     }
 
     @Test func thePagingStripIsPartOfThePanel() {
@@ -245,7 +245,7 @@ import Testing
         let strip: CGFloat = paging.isEmpty ? 0 : 24
         var frames: [CGRect] = []
         var onScreen: [CGFloat] = []
-        for count in [3, 9, 4, 8, 9, 5] {
+        for count in [3, 9, 4, 8, 9, 1] {
             panel.show(page(count, preedit: preedit), near: caret)
             let frame = try #require(panel.placement).frame
             #expect(Self.screen.contains(frame))
@@ -257,9 +257,6 @@ import Testing
         #expect(frames[1...].allSatisfy { $0.minX == frames[1].minX }, "\(frames)")
         // Nor by a point, when AppKit rounds the window.
         #expect(onScreen[1...].allSatisfy { $0 == onScreen[1] }, "\(onScreen)")
-        // One candidate there would be far from the caret.
-        panel.show(page(1, preedit: preedit), near: caret)
-        #expect(try #require(panel.placement).frame == freshFrame(page(1, preedit: preedit), near: caret, style))
 
         panel.hide()
         panel.show(page(3, preedit: preedit), near: caret)
