@@ -118,7 +118,10 @@ enum PanelPlacement {
     /// there.
     static func place(_ input: Input) -> Placement {
         let screen = input.screen
-        let caret = input.caret
+        // An app can answer NaN, and AppKit raises an exception for such a
+        // window frame. Zero is what apps that do not know answer.
+        let isNaN = [input.caret.minX, input.caret.minY, input.caret.maxY].contains(where: \.isNaN)
+        let caret = isNaN ? .zero : input.caret
         var size = input.size
         if input.isOversized {
             let scale = oversizedScale(size, screen: screen)

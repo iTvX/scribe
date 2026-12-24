@@ -164,8 +164,8 @@ import Testing
     ])
     func thePanelNeverLeavesTheScreen(screen: CGRect) {
         var carets: [CGRect] = [.zero, .null, .infinite]
-        for x in [screen.minX - 500, screen.minX, screen.midX, screen.maxX - 1, screen.maxX, screen.maxX + 500, .infinity] {
-            for y in [screen.minY - 500, screen.minY, screen.midY, screen.maxY - 18, screen.maxY, screen.maxY + 500, -CGFloat.infinity] {
+        for x in [screen.minX - 500, screen.minX, screen.midX, screen.maxX - 1, screen.maxX, screen.maxX + 500, .infinity, .nan] {
+            for y in [screen.minY - 500, screen.minY, screen.midY, screen.maxY - 18, screen.maxY, screen.maxY + 500, -CGFloat.infinity, .nan] {
                 carets.append(CGRect(x: x, y: y, width: 1, height: 18))
                 carets.append(CGRect(x: x, y: y, width: 0, height: 0))
             }
@@ -315,6 +315,18 @@ import Testing
         for count in [9, 2, 5] {
             panel.show(page(count), near: caret)
             #expect(try #require(panel.placement).frame == freshFrame(page(count), near: caret, style))
+        }
+    }
+
+    /// AppKit raises an exception for a window frame that is not a number,
+    /// which would take the input method down.
+    @Test func aCaretThatIsNoPlaceStillShowsTheWindow() throws {
+        let panel = panel([:])
+        defer { panel.hide() }
+        for caret in [CGRect(x: CGFloat.nan, y: 5, width: 1, height: 18), CGRect(x: 5, y: 5, width: 1, height: CGFloat.nan), .null, .infinite, .zero] {
+            panel.show(page(3), near: caret)
+            #expect(panel.isVisible)
+            #expect(Self.screen.contains(try #require(panel.placement).frame), "\(caret)")
         }
     }
 }
