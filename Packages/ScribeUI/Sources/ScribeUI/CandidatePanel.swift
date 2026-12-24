@@ -45,11 +45,12 @@ public final class CandidatePanel {
 
     private var content = PanelContent(nil)
     private var caretRect = NSRect.zero
-    /// The row Rime highlights, or the one last pressed.
+    /// The row Rime highlights, which is the one Space commits.
     private var highlightedIndex = 0
     /// The row drawn highlighted, which follows the mouse.
     private(set) var displayedIndex = 0
-    private var pressedPage: PageDirection?
+    /// What the mouse went down on, until it is let go or leaves the window.
+    private var pressed: Target?
     private var memorizedLength: CGFloat = 0
     /// Where the window stays while one word is typed.
     private var hold: PanelPlacement.Hold?
@@ -128,7 +129,7 @@ public final class CandidatePanel {
         isVisible = false
         memorizedLength = 0
         hold = nil
-        pressedPage = nil
+        pressed = nil
         highlightedIndex = 0
         displayedIndex = 0
     }
@@ -298,53 +299,78 @@ public final class CandidatePanel {
         }
     }
 
-    private var candidateCount: Int {
-        content.snapshot?.entries.count ?? 0
+    /// Something in the window that answers a click.
+    private enum Target: Equatable {
+        /// With what it said, since a key typed before the button is let go
+        /// may put another candidate in its place.
+        case candidate(Int, CandidateSnapshot.Entry)
+        case page(PageDirection)
+        case caret(CaretMove)
+    }
+
+    private func target(at point: CGPoint) -> Target? {
+        let hit = panelView.hit(at: point)
+        if let page = hit.page {
+            return .page(page)
+        }
+        guard let snapshot = content.snapshot else { return nil }
+        if let index = hit.preeditIndex, let preedit = snapshot.preedit, index != preedit.caret {
+            return .caret(index < preedit.caret ? .towardStart : .towardEnd)
+        }
+        if let index = hit.candidate, snapshot.entries.indices.contains(index) {
+            return .candidate(index, snapshot.entries[index])
+        }
+        return nil
     }
 
     func mouseDown(at point: CGPoint) {
         guard isVisible else { return }
-        let hit = panelView.hit(at: point)
-        pressedPage = hit.page
-        if let index = hit.candidate, index >= 0, index < candidateCount {
-            highlightedIndex = index
-        }
+        pressed = target(at: point)
     }
 
+    /// A click counts when it was pressed and let go on the same thing.
+    /// Anything else leaves the window as if the mouse had only moved there.
     func mouseUp(at point: CGPoint) {
         guard isVisible else { return }
-        let hit = panelView.hit(at: point)
-        if let page = hit.page, page == pressedPage {
-            delegate?.candidatePanel(self, didRequestPage: page)
-        } else {
-            pressedPage = nil
+        defer { pressed = nil }
+        guard let pressed, pressed == target(at: point) else {
+            mouseMoved(to: point)
+            return
         }
-        if let index = hit.preeditIndex, let preedit = content.snapshot?.preedit, index >= 0, index < (preedit.text as NSString).length {
-            if index < preedit.caret {
-                delegate?.candidatePanel(self, didRequestCaretMove: .towardStart)
-            } else if index > preedit.caret {
-                delegate?.candidatePanel(self, didRequestCaretMove: .towardEnd)
-            }
-        }
-        if let index = hit.candidate, index == highlightedIndex, index >= 0, index < candidateCount {
+        switch pressed {
+        case let .candidate(index, _):
             delegate?.candidatePanel(self, didSelectCandidateAt: index)
+        case let .page(direction):
+            delegate?.candidatePanel(self, didRequestPage: direction)
+        case let .caret(direction):
+            delegate?.candidatePanel(self, didRequestCaretMove: direction)
         }
     }
 
-    /// Highlights the row under the mouse, only in the window.
+    /// Highlights the candidate under the mouse, only in the window. Beside
+    /// the candidates, where a click selects none, Rime's row is back.
     func mouseMoved(to point: CGPoint) {
         guard isVisible else { return }
-        if let index = panelView.hit(at: point).candidate, index != displayedIndex, index >= 0, index < candidateCount {
-            display(highlighting: index)
+        if case let .candidate(index, _) = target(at: point) {
+            highlight(index)
+        } else {
+            highlight(highlightedIndex)
         }
     }
 
+    /// Leaving the window gives up a press. The highlight is back on Rime's
+    /// row, and AppKit does not report the pointer coming back with the button
+    /// down, so letting go there would select what is not highlighted.
     func mouseExited() {
         guard isVisible else { return }
-        if displayedIndex != highlightedIndex {
-            display(highlighting: highlightedIndex)
+        pressed = nil
+        highlight(highlightedIndex)
+    }
+
+    private func highlight(_ index: Int) {
+        if index != displayedIndex {
+            display(highlighting: index)
         }
-        pressedPage = nil
     }
 
     /// The panel view, for tests.

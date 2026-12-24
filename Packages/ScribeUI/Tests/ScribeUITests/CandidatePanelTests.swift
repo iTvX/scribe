@@ -146,6 +146,9 @@ private final class Recorder: CandidatePanelDelegate {
         panel.mouseDown(at: second)
         panel.mouseUp(at: second)
         #expect(recorder.calls == [.select(1)])
+        // Each click needs a press of its own.
+        panel.mouseUp(at: second)
+        #expect(recorder.calls == [.select(1)])
     }
 
     @Test func releasingOnAnotherCandidateSelectsNothing() throws {
@@ -155,11 +158,11 @@ private final class Recorder: CandidatePanelDelegate {
         panel.mouseDown(at: try center(of: 1, in: panel))
         panel.mouseUp(at: try center(of: 2, in: panel))
         #expect(recorder.calls.isEmpty)
-        // Squirrel compares with the highlighted row when the press missed
-        // every candidate.
+        // Not even on the highlighted row, where Squirrel selects when the
+        // press missed every candidate.
         panel.mouseDown(at: CGPoint(x: -10, y: -10))
-        panel.mouseUp(at: try center(of: 1, in: panel))
-        #expect(recorder.calls == [.select(1)])
+        panel.mouseUp(at: try center(of: 0, in: panel))
+        #expect(recorder.calls.isEmpty)
     }
 
     /// The whole row and the whole bar are the candidates, not only the text.
@@ -210,6 +213,80 @@ private final class Recorder: CandidatePanelDelegate {
         }
     }
 
+    /// Pressing a candidate and sliding away to cancel used to leave it
+    /// highlighted, while Space went on committing Rime's.
+    @Test func aCancelledClickLeavesRimesRowHighlighted() throws {
+        let (panel, recorder) = panel()
+        panel.show(Fixtures.pinyinPage, near: caret)
+        defer { panel.hide() }
+        let fourth = try center(of: 3, in: panel)
+        let outside = CGPoint(x: -10, y: -10)
+        // AppKit sends mouseExited while the button is still down.
+        panel.mouseMoved(to: fourth)
+        panel.mouseDown(at: fourth)
+        panel.mouseExited()
+        #expect(panel.displayedIndex == 0)
+        panel.mouseUp(at: outside)
+        #expect(panel.displayedIndex == 0)
+
+        // Without the exit, letting go is what tells.
+        panel.mouseMoved(to: fourth)
+        panel.mouseDown(at: fourth)
+        panel.mouseUp(at: outside)
+        #expect(panel.displayedIndex == 0)
+        #expect(recorder.calls.isEmpty)
+    }
+
+    /// Once the pointer has left, nothing shows that the press still counts.
+    @Test func comingBackWithTheButtonDownSelectsNothing() throws {
+        let (panel, recorder) = panel()
+        panel.show(Fixtures.pinyinPage, near: caret)
+        defer { panel.hide() }
+        let fourth = try center(of: 3, in: panel)
+        panel.mouseDown(at: fourth)
+        panel.mouseExited()
+        panel.mouseUp(at: fourth)
+        #expect(recorder.calls.isEmpty)
+        // The pointer is on it all the same, and the next click counts.
+        #expect(panel.displayedIndex == 3)
+        panel.mouseDown(at: fourth)
+        panel.mouseUp(at: fourth)
+        #expect(recorder.calls == [.select(3)])
+    }
+
+    @Test func candidatesThatArriveDuringAClickAreNotSelected() throws {
+        let (panel, recorder) = panel()
+        panel.show(Fixtures.pinyinPage, near: caret)
+        defer { panel.hide() }
+        let second = try center(of: 1, in: panel)
+        var next = Fixtures.pinyinPage
+        next.entries[1].text = "种树"
+        panel.mouseDown(at: second)
+        panel.show(next, near: caret)
+        panel.mouseUp(at: second)
+        #expect(recorder.calls.isEmpty)
+
+        // The same candidate in the same place is still the one pressed,
+        // whatever became of the others.
+        next.entries.removeLast()
+        panel.mouseDown(at: second)
+        panel.show(next, near: caret)
+        panel.mouseUp(at: second)
+        #expect(recorder.calls == [.select(1)])
+    }
+
+    @Test func hidingForgetsThePress() throws {
+        let (panel, recorder) = panel()
+        panel.show(Fixtures.pinyinPage, near: caret)
+        defer { panel.hide() }
+        let second = try center(of: 1, in: panel)
+        panel.mouseDown(at: second)
+        panel.hide()
+        panel.show(Fixtures.pinyinPage, near: caret)
+        panel.mouseUp(at: second)
+        #expect(recorder.calls.isEmpty)
+    }
+
     @Test func pagingArrowsPage() throws {
         var theme = Fixtures.squirrelDefaults
         theme.showPaging = true
@@ -251,6 +328,37 @@ private final class Recorder: CandidatePanelDelegate {
         #expect(panel.view.hit(at: CGPoint(x: row.minX + 3, y: preeditY)).preeditIndex == 0)
         click(row.minX + 60)
         #expect(recorder.calls == [.caret(.towardStart), .caret(.towardEnd)])
+    }
+
+    /// The preedit and the space beside it are no candidates: a click there
+    /// selects none, and the highlight says so. A press on a candidate that
+    /// ends there does not move the caret either.
+    @Test func thePreeditIsNotACandidate() throws {
+        var theme = Fixtures.squirrelDefaults
+        theme.inlinePreedit = false
+        let (panel, recorder) = panel(theme)
+        var snapshot = Fixtures.pinyinPage
+        snapshot.preedit = Preedit(text: "zhong", selectedRange: 0..<5, caret: 5)
+        panel.show(snapshot, near: caret)
+        defer { panel.hide() }
+        let row = try #require(panel.view.textRect(ofCandidate: 0))
+        let onPreedit = CGPoint(x: row.minX + 3, y: row.minY - 12)
+        let besidePreedit = CGPoint(x: panel.view.bounds.maxX - 5, y: row.minY - 12)
+        let fourth = try center(of: 3, in: panel)
+        for point in [onPreedit, besidePreedit] {
+            panel.mouseMoved(to: fourth)
+            #expect(panel.displayedIndex == 3)
+            panel.mouseMoved(to: point)
+            #expect(panel.displayedIndex == 0)
+
+            panel.mouseMoved(to: fourth)
+            panel.mouseDown(at: fourth)
+            panel.mouseUp(at: point)
+            #expect(panel.displayedIndex == 0)
+            panel.mouseDown(at: point)
+            panel.mouseUp(at: fourth)
+        }
+        #expect(recorder.calls.isEmpty)
     }
 
     /// AppKit delivers mouseExited to a window just ordered out with the
