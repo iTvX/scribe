@@ -97,6 +97,54 @@ struct SettingsHandoffTests {
         #expect(edited.hotkeys == ["F5"])
     }
 
+    /// 撤销修改 and 重新读取 read the files again, which can fail: on a full
+    /// disk, or for a link that leads back to its own folder. Edits that were
+    /// not taken back stay, in the window and in its draft.
+    @Test func editsStayWhenTheFilesCannotBeRead() throws {
+        let f = try Fixture()
+        let first = f.models()
+        let left = f.coordinator(first, FakeRuntime(pid: 100))
+        left.start(scheduled: false)
+        first.defaults.pageSize = 9
+        #expect(first.defaults.addHotkey("F6") == nil)
+        first.looks.set("appearance/status_message", "short")
+        #expect(left.prepareToQuit())
+
+        let m = f.models()
+        let coordinator = f.coordinator(m, FakeRuntime(pid: 200, build: "2"))
+        #expect(coordinator.start(scheduled: false))
+        let loop = f.user.appending(path: "loop")
+        try FileManager.default.createSymbolicLink(at: loop, withDestinationURL: f.user)
+        m.defaults.revert(.schemas)
+        m.defaults.reload()
+        m.looks.reload()
+        coordinator.tick()
+        #expect(m.defaults.readOnlyReason != nil && m.looks.readOnlyReason != nil)
+        #expect(m.defaults.pageSize == 5 && !m.defaults.hasEdits(.schemas))
+        #expect(m.defaults.hotkeys.last == "F6" && m.defaults.hasEdits(.shortcuts))
+        #expect(m.looks.row("appearance/status_message").value == "short" && m.looks.hasEdits)
+        let draft = try #require(try f.store.records().first?.draft)
+        #expect(draft.defaults?.schemas == nil && draft.defaults?.shortcuts?.hotkeys.last == "F6" && draft.looks != nil)
+        // Nothing is saved over files that were not read.
+        m.defaults.save(.shortcuts)
+        m.looks.save()
+        let file = f.user.appending(path: "default.custom.yaml")
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(try Data(contentsOf: f.user.appending(path: "scribe.custom.yaml")) == f.originalLooks)
+
+        try FileManager.default.removeItem(at: loop)
+        m.defaults.reload()
+        m.looks.reload()
+        #expect(m.defaults.readOnlyReason == nil && m.looks.readOnlyReason == nil)
+        m.defaults.save(.shortcuts)
+        m.looks.save()
+        #expect(m.defaults.statuses[.shortcuts]?.isError == false && m.looks.status?.isError == false)
+        let saved = try String(contentsOf: file, encoding: .utf8)
+        #expect(saved.contains("F6") && !saved.contains("page_size"))
+        coordinator.tick()
+        #expect(try f.store.records().isEmpty)
+    }
+
     /// A page's base outlives a quit and an update as part of the draft, so
     /// a restored page still refuses to save over keys changed on disk.
     @Test func editBasesSurviveAQuitAndAnUpdate() throws {
@@ -465,6 +513,34 @@ struct SettingsHandoffTests {
         #expect(newRuntime.quitCount == 0)
         #expect(!new.session.isFrozen)
         #expect(new.defaults.pageSize == 7)
+    }
+
+    /// A handoff has the edits that its window restored at the start. If both
+    /// windows are killed on the way, they come back once, not twice.
+    @Test func aHandoffReplacesTheDraftOfItsWindow() async throws {
+        let f = try Fixture()
+        let first = f.models()
+        let left = f.coordinator(first, FakeRuntime(pid: 100))
+        left.start(scheduled: false)
+        first.defaults.pageSize = 9
+        #expect(left.prepareToQuit())
+
+        let old = f.models()
+        let runtime = FakeRuntime(pid: 200)
+        let source = f.coordinator(old, runtime)
+        #expect(source.start(scheduled: false))
+        source.tick(); source.tick()
+        await Task.yield()
+        let token = try #require(runtime.launched.first)
+        #expect(try f.store.records().map(\.token) == [token])
+
+        let next = f.models()
+        let last = f.coordinator(next, FakeRuntime(pid: 300, build: "2"))
+        #expect(last.start(scheduled: false))
+        #expect(next.defaults.pageSize == 9)
+        next.defaults.revert(.schemas)
+        last.tick()
+        #expect(try f.store.records().isEmpty)
     }
 
     @Test func deadReceiverDoesNotTakeSourceDown() async throws {

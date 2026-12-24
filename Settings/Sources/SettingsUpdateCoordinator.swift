@@ -192,6 +192,10 @@ final class SettingsUpdateCoordinator {
         do {
             let record = SettingsHandoff(source: runtime.process, targetBuild: installed.build, draft: snapshot())
             try store.create(record)
+            // It has the same edits: two drafts would come back one after the
+            // other if both windows were killed now.
+            if let recovery { try? store.remove(recovery) }
+            recovery = nil
             outgoing = record.token
             deadline = now.addingTimeInterval(timeout)
             session.say(.switching)

@@ -26,9 +26,9 @@ final class DefaultsModel {
     enum Page { case schemas, shortcuts }
 
     let directories: SettingsDirectories
-    /// Nil until loaded, or when loading failed.
+    /// Nil until loaded, or when loading failed and there were no edits to keep.
     private(set) var loaded: RimeDefaults?
-    /// Why the values cannot be shown, or nil.
+    /// Why the files could not be read, or nil.
     private(set) var loadError: String?
     /// Why changes cannot be saved, such as a missing Scribe, or nil.
     private(set) var readOnlyReason: String?
@@ -137,18 +137,21 @@ final class DefaultsModel {
             loadError = nil
             readOnlyReason = defaults.editProblem.map { Self.message(for: $0) }
             readOnlyFile = defaults.editProblem.flatMap { Self.file(for: $0, in: directories.user) }
-            // The same schemas stay the same rows.
-            if schemaItems.map(\.node) != defaults.schemaList.listItems {
-                schemaItems = defaults.schemaList.listItems.map { SchemaItem(node: $0) }
-            }
-            pageSize = defaults.pageSize ?? Self.defaultPageSize
-            hotkeys = defaults.switcherHotkeys
-            switchKey = defaults.switchKey
         } catch {
-            loaded = nil
+            // Edits that stay are edits only beside what they began from.
+            if keptPages.isEmpty { loaded = nil }
             loadError = Self.message(for: error)
             readOnlyReason = loadError
             readOnlyFile = Self.file(for: error, in: directories.user)
+        }
+        if let loaded {
+            // The same schemas stay the same rows.
+            if schemaItems.map(\.node) != loaded.schemaList.listItems {
+                schemaItems = loaded.schemaList.listItems.map { SchemaItem(node: $0) }
+            }
+            pageSize = loaded.pageSize ?? Self.defaultPageSize
+            hotkeys = loaded.switcherHotkeys
+            switchKey = loaded.switchKey
         }
         for page in keptPages {
             switch page {
@@ -166,7 +169,7 @@ final class DefaultsModel {
     }
 
     private var loadSummary: String {
-        guard let loaded else { return "Settings load failed: \(loadError ?? "")" }
+        guard let loaded, loadError == nil else { return "Settings load failed: \(loadError ?? "")" }
         return "Settings loaded: schemas \(loaded.schemaIDs.joined(separator: ", "))"
             + "; page size \(loaded.pageSize.map(String.init) ?? "default")"
             + "; hotkeys \(loaded.switcherHotkeys.joined(separator: ", "))"
@@ -182,11 +185,17 @@ final class DefaultsModel {
 
     var schemaList: ConfigNode { .list(schemaItems.map(\.node)) }
 
+    /// Compares what the page shows: the file can have something else than a
+    /// list there, or nothing, which shows no schemas either.
+    private func hasEditedSchemas(_ loaded: RimeDefaults) -> Bool {
+        schemaItems.map(\.node) != loaded.schemaList.listItems
+    }
+
     func hasEdits(_ page: Page) -> Bool {
         guard let loaded else { return false }
         switch page {
         case .schemas:
-            return schemaList != loaded.schemaList || pageSize != (loaded.pageSize ?? Self.defaultPageSize)
+            return hasEditedSchemas(loaded) || pageSize != (loaded.pageSize ?? Self.defaultPageSize)
         case .shortcuts:
             return hotkeys != loaded.switcherHotkeys || switchKey != loaded.switchKey
         }
@@ -264,7 +273,7 @@ final class DefaultsModel {
         var changes: [PatchChange] = []
         switch page {
         case .schemas:
-            if schemaList != loaded.schemaList {
+            if hasEditedSchemas(loaded) {
                 changes.append(.set("schema_list", schemaList))
             }
             if pageSize != (loaded.pageSize ?? Self.defaultPageSize) {
