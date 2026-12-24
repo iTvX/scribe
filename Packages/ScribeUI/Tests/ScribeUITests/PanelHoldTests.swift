@@ -52,6 +52,14 @@ import Testing
         #expect(frames(steps, memorizeSize: false).map(\.minX) == [1300, 1300, 1220, 1140, 1180, 1290, 1120, 1240])
     }
 
+    /// The list for a long sentence is wide, and what is left after deleting
+    /// most of it is not.
+    @Test func aShortListIsNotLeftFarFromTheCaret() {
+        let caret = CGRect(x: 1300, y: 500, width: 1, height: 18)
+        let steps = [700, 500, 460, 459, 200, 120].map { Step(caret: caret, size: CGSize(width: $0, height: 30)) }
+        #expect(frames(steps).map(\.minX) == [740, 740, 740, 981, 1240, 1240])
+    }
+
     @Test func thePagingStripIsPartOfThePanel() {
         let caret = CGRect(x: 1300, y: 500, width: 1, height: 18)
         let steps = [120, 220, 150].map { Step(caret: caret, size: CGSize(width: $0, height: 30)) }
@@ -184,8 +192,12 @@ import Testing
                 // Showing the same thing again, as hovering does.
                 #expect(PanelPlacement.place(input(step, hold: placement.hold)) == placement, "\(caret) \(size)")
                 #expect(PanelPlacement.place(input(step)).frame == PanelPlacement.place(input(step, memorizeSize: false)).frame, "\(caret) \(size)")
-                if let last, caret.minX.isFinite, caret.minY.isFinite {
-                    #expect(frame.minX <= last.minX, "\(caret) \(size): moved right from \(last)")
+                if caret.minX.isFinite, caret.minY.isFinite {
+                    let reach = min(caret.minX, screen.maxX) - PanelPlacement.reach
+                    #expect(frame.maxX >= reach, "\(caret) \(size): \(frame)")
+                    if let last, last.minX + size.width >= reach {
+                        #expect(frame.minX <= last.minX, "\(caret) \(size): moved right from \(last)")
+                    }
                 }
                 hold = placement.hold
                 last = frame
@@ -233,7 +245,7 @@ import Testing
         let strip: CGFloat = paging.isEmpty ? 0 : 24
         var frames: [CGRect] = []
         var onScreen: [CGFloat] = []
-        for count in [3, 9, 4, 8, 9, 1] {
+        for count in [3, 9, 4, 8, 9, 5] {
             panel.show(page(count, preedit: preedit), near: caret)
             let frame = try #require(panel.placement).frame
             #expect(Self.screen.contains(frame))
@@ -245,6 +257,9 @@ import Testing
         #expect(frames[1...].allSatisfy { $0.minX == frames[1].minX }, "\(frames)")
         // Nor by a point, when AppKit rounds the window.
         #expect(onScreen[1...].allSatisfy { $0 == onScreen[1] }, "\(onScreen)")
+        // One candidate there would be far from the caret.
+        panel.show(page(1, preedit: preedit), near: caret)
+        #expect(try #require(panel.placement).frame == freshFrame(page(1, preedit: preedit), near: caret, style))
 
         panel.hide()
         panel.show(page(3, preedit: preedit), near: caret)

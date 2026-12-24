@@ -5,6 +5,8 @@ import CoreGraphics
 enum PanelPlacement {
     /// Space between the caret and the panel.
     static let caretGap: CGFloat = 5
+    /// How far left of the caret a held panel may end.
+    static let reach: CGFloat = 100
 
     /// The longest line the text may have on `screen`: a third of the screen
     /// width (a quarter of its height in vertical mode), more for larger
@@ -94,7 +96,8 @@ enum PanelPlacement {
         /// The caret and the screen this is for.
         var caret: CGRect
         var screen: CGRect
-        /// The leftmost x the right edge has pushed the panel to.
+        /// The leftmost x the right edge has pushed the panel to, unless the
+        /// panel would then end too far from the caret.
         var x = CGFloat.infinity
         /// The panel went above the caret, for want of room below.
         var isAbove = false
@@ -171,6 +174,10 @@ enum PanelPlacement {
             }
         }
         let nextToCaret = frame.origin
+        if let held = hold, min(caret.minX, screen.maxX) - (held.x + frame.width) > reach {
+            // As after deleting most of a long sentence.
+            hold?.x = .infinity
+        }
         if let hold {
             frame.origin.x = min(frame.minX, hold.x)
             if hold.isAbove && caret.maxY + caretGap + frame.height <= screen.maxY {
