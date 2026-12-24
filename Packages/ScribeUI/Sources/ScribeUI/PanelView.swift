@@ -37,6 +37,7 @@ class PanelView: NSView {
     private(set) var theme: PanelTheme?
     private(set) var text: PanelText?
     private let textLayout = PanelTextLayout()
+    private var cachedShapes: (size: CGSize, shapes: PanelShapes)?
 
     override var isFlipped: Bool {
         true
@@ -47,6 +48,7 @@ class PanelView: NSView {
     func update(_ text: PanelText, theme: PanelTheme, screen: CGRect) -> PanelSizing {
         self.text = text
         self.theme = theme
+        cachedShapes = nil
         needsDisplay = true
         textLayout.setText(text.string, vertical: theme.vertical)
 
@@ -86,8 +88,14 @@ class PanelView: NSView {
         drawPanel(in: context, appliesAlpha: false)
     }
 
-    private func shapes(_ text: PanelText, theme: PanelTheme) -> PanelShapes {
-        PanelShapes(
+    /// The shapes for what was laid out last, at the view's size. Kept until
+    /// either changes, since every move of the mouse asks for them.
+    var shapes: PanelShapes? {
+        if let cachedShapes, cachedShapes.size == bounds.size {
+            return cachedShapes.shapes
+        }
+        guard let theme, let text else { return nil }
+        let shapes = PanelShapes(
             size: bounds.size,
             metrics: theme.metrics,
             text: textGeometry(text),
@@ -95,27 +103,33 @@ class PanelView: NSView {
             canPageUp: text.canPageUp,
             canPageDown: text.canPageDown
         )
+        cachedShapes = (bounds.size, shapes)
+        return shapes
     }
 
-    /// What is under `point`, in this view's coordinates, found the way
-    /// Squirrel's `click(at:)` finds it.
+    /// What `point`, in this view's coordinates, means: an arrow, a character
+    /// of the preedit, or a candidate.
     func hit(at point: CGPoint) -> PanelHit {
-        guard let theme, let text else { return PanelHit() }
-        let shapes = shapes(text, theme: theme)
+        guard let theme, let text, let shapes else { return PanelHit() }
         if shapes.pageDown?.contains(point) == true {
             return PanelHit(page: .down)
         }
         if shapes.pageUp?.contains(point) == true {
             return PanelHit(page: .up)
         }
-        var panel = CGAffineTransform(translationX: theme.pagingOffset, y: 0)
-        guard shapes.background.copy(using: &panel)?.contains(point) == true else { return PanelHit() }
-        let inContainer = CGPoint(x: point.x - theme.edgeInset.width - theme.pagingOffset, y: point.y - theme.edgeInset.height)
-        guard let index = textLayout.characterIndex(at: inContainer) else { return PanelHit() }
-        if let preeditRange = text.preeditRange, NSLocationInRange(index, preeditRange) {
+        let inPanel = CGPoint(x: point.x - theme.pagingOffset, y: point.y)
+        guard shapes.background.contains(inPanel) else { return PanelHit() }
+        let inText = CGPoint(x: inPanel.x - theme.edgeInset.width, y: inPanel.y - theme.edgeInset.height)
+        if let preeditRange = text.preeditRange, let index = textLayout.characterIndex(at: inText), NSLocationInRange(index, preeditRange) {
             return PanelHit(preeditIndex: index)
         }
-        return PanelHit(candidate: text.candidateRanges.firstIndex { NSLocationInRange(index, $0) })
+        // The highlight can reach a little into a neighbour's cell. All of it
+        // is the highlighted candidate, as it looks.
+        if shapes.highlightedCandidate?.contains(inPanel) == true {
+            return PanelHit(candidate: text.highlightedIndex)
+        }
+        guard inPanel.y >= shapes.preeditRect.maxY else { return PanelHit() }
+        return PanelHit(candidate: shapes.cells.candidate(at: inText))
     }
 
     /// Where candidate row `index`'s text is, in this view's coordinates.
@@ -128,8 +142,7 @@ class PanelView: NSView {
     /// The panel's outline and paging arrows for masking a sibling view of
     /// the same frame, in unflipped coordinates.
     func outline() -> CGPath? {
-        guard let theme, let text else { return nil }
-        let shapes = shapes(text, theme: theme)
+        guard let theme, let shapes else { return nil }
         let flip = CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -bounds.height)
         let path = CGMutablePath()
         path.addPath(shapes.background, transform: CGAffineTransform(translationX: theme.pagingOffset, y: 0).concatenating(flip))
@@ -144,8 +157,7 @@ class PanelView: NSView {
     /// fades everything together, as the window's alphaValue does on screen;
     /// the window passes false, or the panel would be faded twice.
     func drawPanel(in context: CGContext, appliesAlpha: Bool = true) {
-        guard let theme, let text else { return }
-        let shapes = shapes(text, theme: theme)
+        guard let theme, let shapes else { return }
 
         context.saveGState()
         let fades = appliesAlpha && theme.alpha < 1

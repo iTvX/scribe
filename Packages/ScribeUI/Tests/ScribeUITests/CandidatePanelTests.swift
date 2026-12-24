@@ -162,6 +162,21 @@ private final class Recorder: CandidatePanelDelegate {
         #expect(recorder.calls == [.select(1)])
     }
 
+    /// The whole row and the whole bar are the candidates, not only the text.
+    @Test func clickingBesideTheTextSelectsToo() throws {
+        let (panel, recorder) = panel()
+        panel.show(Fixtures.pinyinPage, near: caret)
+        defer { panel.hide() }
+        let last = try #require(panel.view.textRect(ofCandidate: 4))
+        let endOfTheRow = CGPoint(x: panel.view.bounds.maxX - 2, y: last.midY)
+        #expect(last.maxX + 20 < endOfTheRow.x)
+        panel.mouseMoved(to: endOfTheRow)
+        #expect(panel.displayedIndex == 4)
+        panel.mouseDown(at: endOfTheRow)
+        panel.mouseUp(at: endOfTheRow)
+        #expect(recorder.calls == [.select(4)])
+    }
+
     @Test func hoveringHighlightsOnlyInTheWindow() throws {
         let (panel, recorder) = panel()
         panel.show(Fixtures.pinyinPage, near: caret)
@@ -171,6 +186,28 @@ private final class Recorder: CandidatePanelDelegate {
         panel.mouseExited()
         #expect(panel.displayedIndex == 0)
         #expect(recorder.calls.isEmpty)
+    }
+
+    /// The window turns vertical text a quarter turn, so its rows go from
+    /// right to left. The mouse finds them where they are on screen.
+    @Test(arguments: [false, true]) func theMouseFindsTheRowsOnScreen(vertical: Bool) throws {
+        var theme = Fixtures.squirrelDefaults
+        theme.orientation = vertical ? .vertical : .horizontal
+        let (panel, _) = panel(theme)
+        panel.show(Fixtures.pinyinPage, near: caret)
+        defer { panel.hide() }
+        let window = try #require(panel.view.window)
+        let size = window.frame.size
+        for row in [3, 1, 4, 0, 2] {
+            let across = 1 - (CGFloat(row) + 0.5) / 5
+            let event = try #require(NSEvent.mouseEvent(
+                with: .mouseMoved,
+                location: vertical ? CGPoint(x: size.width * across, y: size.height / 2) : CGPoint(x: size.width / 2, y: size.height * across),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            ))
+            window.sendEvent(event)
+            #expect(panel.displayedIndex == row)
+        }
     }
 
     @Test func pagingArrowsPage() throws {
