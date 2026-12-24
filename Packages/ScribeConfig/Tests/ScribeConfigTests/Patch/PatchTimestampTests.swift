@@ -40,4 +40,26 @@ struct PatchTimestampTests {
         CustomPatchWriter.moveModificationPastSecond(of: displaced, file: saved)
         #expect(try modified(saved) == 1_700_000_002.5)
     }
+
+    /// Two saves on a settings page within one second. A new second may begin
+    /// between them here, so the first file gets the time of its replacement.
+    @MainActor @Test func theSecondOfTwoQuickSavesMovesOn() throws {
+        let fileManager = FileManager.default
+        let user = fileManager.temporaryDirectory.appending(path: "patch-time-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: user, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: user) }
+        let custom = user.appending(path: "default.custom.yaml")
+        var writer = CustomPatchWriter(userDirectory: user, sharedDirectory: CustomPatchWriterTests.shared)
+        _ = try writer.save("default", changes: [.set("menu/page_size", 6)], expectedOriginal: nil)
+
+        var first: TimeInterval = 0
+        writer.beforeReplace = {
+            try fileManager.setAttributes([.modificationDate: Date.now], ofItemAtPath: custom.path(percentEncoded: false))
+            first = try modified(custom)
+        }
+        let text = try String(contentsOf: custom, encoding: .utf8)
+        _ = try writer.save("default", changes: [.set("menu/page_size", 7)], expectedOriginal: text)
+
+        #expect(try modified(custom) == first.rounded(.down) + 1)
+    }
 }
