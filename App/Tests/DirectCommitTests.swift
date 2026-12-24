@@ -1,3 +1,4 @@
+import Foundation
 import RimeKit
 import ScribeConfig
 import ScribeCore
@@ -43,6 +44,21 @@ import Testing
         keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，"])
         #expect(!keyEndTimer.isPending)
+    }
+
+    /// With the timer that the app uses.
+    @Test func aChromiumAppGetsItSoonButNotAtOnce() async throws {
+        let adapter = InputAdapter(session: session, candidates: log)
+        adapter.engine = { _ in .chromiumApp }
+        #expect(adapter.handle(comma, client: log))
+        let start = ProcessInfo.processInfo.systemUptime
+        #expect(log.calls == ["mark ，|1"])
+        let inserted = await withCheckedContinuation { done in
+            log.onInsert = { done.resume(returning: ProcessInfo.processInfo.systemUptime - start) }
+        }
+        #expect(log.calls == ["mark ，|1", "insert ，"])
+        // A client can take up to 7 ms to end a key event.
+        #expect(inserted > 0.007 && inserted < 0.2, "\(inserted)")
     }
 
     /// Pages that act on every key or change are common in a browser, and
