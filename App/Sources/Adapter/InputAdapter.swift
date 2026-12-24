@@ -143,6 +143,11 @@ final class InputAdapter {
     private var client: TextClient?
     /// How many UTF-16 units are marked in the client.
     private var markedLength = 0
+    /// How often `apply` was called, and in which of the calls the text and
+    /// the window changed last. InputMethodKit can bring a key or another app
+    /// while a client answers, and what that changes is newer than what is
+    /// left of the actions before it.
+    private var applied = (calls: 0, text: 0, window: 0)
     let caret = CaretFinder()
     /// Finds out what draws an app's text.
     var engine: (_ bundleID: String) -> ClientEngine = { ClientEngines.shared.engine(of: $0) }
@@ -523,53 +528,68 @@ final class InputAdapter {
     }
 
     func apply(_ actions: [SessionAction], to client: TextClient, commitWaits: Bool = false) {
+        applied.calls += 1
+        let call = applied.calls
         var hasCommitted = false
+        // The client comes last in each case: what it brings meanwhile has to
+        // find everything as it will be.
         for action in actions {
             switch action {
             case .commit(let text) where commitWaits:
-                client.setMarkedText(MarkedText(text: text, caret: text.utf16.count, selectionStart: nil))
+                applied.text = call
                 waitingCommit = WaitingCommit(text: text, client: client)
+                client.setMarkedText(MarkedText(text: text, caret: text.utf16.count, selectionStart: nil))
             case .commit(let text):
                 insertWaitingCommit()
-                client.insertText(text)
+                applied.text = call
                 markedLength = 0
                 hasCommitted = true
+                client.insertText(text)
             case .setMarkedText(let marked):
                 insertWaitingCommit()
-                if markedLength == 0, !marked.text.isEmpty {
+                if applied.text <= call, markedLength == 0, !marked.text.isEmpty {
                     caret.wordBegins(in: client, isChromium: isChromium(client), followsCommit: hasCommitted)
                 }
-                client.setMarkedText(marked)
+                guard applied.text <= call else { continue }
+                applied.text = call
                 markedLength = marked.text.utf16.count
-            case .showCandidates(let snapshot) where snapshot.entries.isEmpty && snapshot.preedit?.text.isEmpty ?? true:
-                // No candidates, and the input is shown inline: nothing to show.
-                uncheckedWindow = nil
-                guard canPresent() else { continue }
-                candidates.hide()
+                client.setMarkedText(marked)
             case .showCandidates(let snapshot):
-                uncheckedWindow = nil
-                guard canPresent() else { continue }
-                if markedLength > 0, caret.needsCheck {
-                    // Shown now if there is a place for it, and moved if that
-                    // turns out to be wrong.
-                    let rect = caret.wordRect
-                    if let rect {
-                        show(snapshot, near: rect)
-                    }
-                    uncheckedWindow = UncheckedWindow(snapshot: snapshot, client: client, shownAt: rect)
-                    startKeyEndTimer()
-                } else if let rect = caretRect(in: client) {
-                    show(snapshot, near: rect)
-                }
+                // Without candidates, and with the input shown inline, there
+                // is nothing to show.
+                let isEmpty = snapshot.entries.isEmpty && snapshot.preedit?.text.isEmpty ?? true
+                present(isEmpty ? nil : snapshot, of: call, to: client)
             case .hideCandidates:
-                uncheckedWindow = nil
-                guard canPresent() else { continue }
-                candidates.hide()
+                present(nil, of: call, to: client)
             case .showStatus(let message):
-                guard canPresent(), let rect = caretRect(in: client) else { continue }
+                guard canPresent(), let rect = caretRect(in: client), canPresent() else { continue }
                 candidates.delegate = self
                 candidates.showStatus(message, near: rect)
             }
+        }
+    }
+
+    /// Shows the candidates of this call of `apply`, or hides the window.
+    private func present(_ snapshot: CandidateSnapshot?, of call: Int, to client: TextClient) {
+        guard applied.window <= call else { return }
+        applied.window = call
+        uncheckedWindow = nil
+        guard canPresent() else { return }
+        guard let snapshot else {
+            candidates.hide()
+            return
+        }
+        if markedLength > 0, caret.needsCheck {
+            // Shown now if there is a place for it, and moved if that turns
+            // out to be wrong.
+            let rect = caret.wordRect
+            if let rect {
+                show(snapshot, near: rect)
+            }
+            uncheckedWindow = UncheckedWindow(snapshot: snapshot, client: client, shownAt: rect)
+            startKeyEndTimer()
+        } else if let rect = caretRect(in: client), applied.window == call, canPresent() {
+            show(snapshot, near: rect)
         }
     }
 

@@ -291,6 +291,58 @@ import Testing
         #expect(log.shownAt == next)
     }
 
+    /// A chord ends on a timer, while the app does not wait for Scribe, so
+    /// that a key can come even before the mark.
+    @Test func aWordThatIsOverBeforeItsMarkLeavesNothing() {
+        let adapter = adapter(for: .chromiumApp)
+        type("n ", with: adapter)
+        log.calls.removeAll()
+        log.onQuestion = {
+            log.onQuestion = nil
+            type(" ", with: adapter)
+        }
+        session.onAsyncActions?(session.handle(KeyEvent(0x6e)).actions)
+        #expect(log.calls == ["caret", "insert 你好", "hide"])
+        keyEndTimer.fire()
+        #expect(!log.isMarked && log.calls.count == 3)
+    }
+
+    /// The page is newer than what came with the letter, but the mark is not
+    /// there yet.
+    @Test func aPageTurnedBeforeTheMarkIsTheOneShown() {
+        let adapter = adapter(for: .chromiumApp)
+        type("n ", with: adapter)
+        log.calls.removeAll()
+        log.onQuestion = {
+            log.onQuestion = nil
+            let pageDown = KeyInput(kind: .keyDown, keyCode: 121, characters: "\u{F72D}", charactersIgnoringModifiers: "\u{F72D}", flags: [])
+            _ = adapter.handle(pageDown, client: log)
+        }
+        session.onAsyncActions?(session.handle(KeyEvent(0x6e)).actions)
+        keyEndTimer.fire()
+        #expect(log.isMarked)
+        #expect(log.calls.filter { $0.hasPrefix("show") } == ["show 逆 拟 腻"])
+    }
+
+    /// Another app got the window in the meantime.
+    @Test(arguments: [ClientEngine.chromiumApp, .other])
+    func anAppThatLosesTheFocusDuringTheQuestionShowsNothing(engine: ClientEngine) {
+        let adapter = adapter(for: engine)
+        type("n", with: adapter)
+        keyEndTimer.fire()
+        log.calls.removeAll()
+        log.onQuestion = { adapter.canPresent = { false } }
+        type("i", with: adapter)
+        #expect(log.calls == ["mark ni|2", engine == .other ? "caret" : "caret 1"])
+    }
+
+    @Test func aMessageDoesNotFollowToAnotherApp() {
+        let adapter = adapter()
+        log.onQuestion = { adapter.canPresent = { false } }
+        adapter.apply([.showStatus("中")], to: log)
+        #expect(log.calls == ["caret"])
+    }
+
     // Answers that say nothing.
 
     /// InputMethodKit repeats what it was told about a character first, so

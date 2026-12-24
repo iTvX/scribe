@@ -5,7 +5,7 @@ import Testing
 /// What Scribe makes of the answers that InputMethodKit gives for an app.
 @MainActor
 @Suite struct IMKTextClientTests {
-    let field = Field()
+    private let field = Field()
     let controller = IMKInputController()
 
     func client() throws -> IMKTextClient {
@@ -41,7 +41,7 @@ import Testing
 }
 
 /// A text field that answers as InputMethodKit's own client does.
-final class Field: NSObject, IMKTextInput {
+private final class Field: NSObject, IMKTextInput {
     var marked = NSRange(location: NSNotFound, length: NSNotFound)
     var delay: TimeInterval = 0
     var height: Double? = 18
