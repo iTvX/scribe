@@ -22,6 +22,8 @@ final class SettingsUpdateCoordinator {
     private var timer: Timer?
     private var installObserver: NSObjectProtocol?
     private var outgoing: UUID?
+    /// A handoff that this window gave up while the store does not say so.
+    private var givenUp: UUID?
     private var incoming: UUID?
     /// The window that handed `incoming` over, and when it did.
     private var incomingSource: SettingsProcess?
@@ -163,6 +165,7 @@ final class SettingsUpdateCoordinator {
             return
         }
         register()
+        settleGivenUp()
         // Another window may have restored the draft, or there never was one.
         if session.says(.restore), (try? orphanedDraft() == nil) == true { session.end(.restore) }
         let isBackedUp = checkpoint()
@@ -226,8 +229,6 @@ final class SettingsUpdateCoordinator {
             // On a full disk the record can be read but not changed. The new
             // window gives up at the deadline too.
             guard now >= deadline else { return session.say(.unconfirmed) }
-            if let recovery { try? store.remove(recovery) }
-            recovery = token
             abandonOutgoing()
         }
     }
@@ -238,11 +239,21 @@ final class SettingsUpdateCoordinator {
     /// or at the same deadline (abandonIncoming). Quitting keeps the edits
     /// as a draft.
     private func abandonOutgoing() {
-        if let outgoing { try? store.markAbandoned(outgoing) }
+        givenUp = outgoing
         outgoing = nil
         failedBuild = candidate?.build
         session.isFrozen = false
         session.say(.notConfirmed)
+        settleGivenUp()
+    }
+
+    /// Says in the store that the handoff was given up, once the edits have
+    /// another copy there. A full disk can keep both from being written.
+    private func settleGivenUp() {
+        guard let token = givenUp else { return }
+        if hasUnsavedEdits, (try? write(snapshot())) == nil { return }
+        guard (try? store.markAbandoned(token)) != nil else { return }
+        givenUp = nil
     }
 
     /// This is the only window now, with the edits of the one before.
@@ -337,6 +348,9 @@ final class SettingsUpdateCoordinator {
             session.say(.noBackup)
             return false
         }
+        // Its edits must not come back as a draft. Deleting works on a full
+        // disk, too.
+        if let givenUp, (try? store.markAbandoned(givenUp)) == nil { try? store.remove(givenUp) }
         timer?.invalidate()
         if let installObserver { DistributedNotificationCenter.default().removeObserver(installObserver) }
         store.unregister(runtime.process)

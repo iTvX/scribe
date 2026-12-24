@@ -314,6 +314,30 @@ struct UpdateNoticeTests {
         #expect(saved.looks.row("appearance/corner_radius").value == "9")
     }
 
+    /// The file has the values of the draft by now, so there is nothing to
+    /// save, and the next edit begins from them.
+    @Test(arguments: [true, false]) func aDraftThatWasSavedElsewhereIsNoEdit(isRetried: Bool) throws {
+        let f = try Fixture()
+        leaveDraft(f)
+        let saving = f.models()
+        saving.defaults.pageSize = 9
+        if isRetried { try f.setStore(0o500) } else { saving.defaults.save(.schemas) }
+        let new = f.models()
+        let window = f.coordinator(new, runtime(200))
+        window.start(scheduled: false)
+        if isRetried {
+            #expect(new.session.notice == .notRestored)
+            new.defaults.pageSize = 9
+            new.defaults.save(.schemas)
+            try f.setStore(0o700)
+            window.retry()
+        }
+        #expect(new.session.notice == nil && !new.defaults.hasEdits(.schemas))
+        new.defaults.pageSize = 7
+        new.defaults.save(.schemas)
+        #expect(!new.defaults.hasEdits(.schemas) && f.models().defaults.pageSize == 7)
+    }
+
     /// Two edits of a theme that sets both values are one entry, its copy.
     @Test func aRestoredDraftDoesNotUndoWhatWasSavedHereFirst() throws {
         let f = try Fixture()
@@ -570,10 +594,53 @@ struct UpdateNoticeTests {
         // With room again, only a backup of the edits is left.
         try f.setStore(0o700)
         window.tick(now: after(41))
-        #expect(try f.store.records().map { $0.draft.defaults?.schemas?.pageSize } == (withEdits ? [9] : []))
+        let drafts = try f.store.records().filter { !f.store.isAbandoned($0.token) }
+        #expect(drafts.map { $0.draft.defaults?.schemas?.pageSize } == (withEdits ? [9] : []))
         // And without edits it closes on a full disk too.
         try f.setStore(withEdits ? 0o700 : 0o500)
         #expect(window.prepareToQuit())
+    }
+
+    /// The old window takes its edits back while it cannot say so. What it
+    /// saves or undoes then does not come back with the handoff's record.
+    @Test(arguments: ["saved", "undone", "undone at the last moment", "kept"])
+    func editsTakenBackOnAFullDiskAreADraftOnlyIfTheyAreKept(_ then: String) async throws {
+        let f = try Fixture()
+        let h = try await Handoff(f) { $0.defaults.pageSize = 9 }
+        try f.setStore(0o500)
+        h.source.tick(now: after(1))
+        #expect(h.old.session.isFrozen)
+        h.source.tick(now: after(31))
+        #expect(!h.old.session.isFrozen && h.old.session.notice == .notConfirmed)
+        h.receiver.tick(now: after(36))
+        #expect(h.newRuntime.quitCount == 1)
+        h.oldRuntime.living.removeAll { $0 == h.newRuntime.process }
+        h.oldRuntime.installed = nil
+        try f.setStore(0o700)
+        if then != "undone at the last moment" { h.source.tick(now: after(40)) }
+        if then == "saved" { h.old.defaults.save(.schemas) }
+        if then.hasPrefix("undone") { h.old.defaults.revert(.schemas) }
+        #expect(h.source.prepareToQuit())
+        let next = f.models()
+        f.coordinator(next, runtime(300)).start(scheduled: false)
+        #expect(next.session.notice == (then == "kept" ? .restoredEdits : nil))
+        #expect(next.defaults.hasEdits(.schemas) == (then == "kept"))
+    }
+
+    /// Only the record cannot be written. Saying that it is no draft leaves
+    /// the edits without a copy, should the Mac go down then.
+    @Test func editsTakenBackHaveAnotherCopyFirst() async throws {
+        let f = try Fixture()
+        let h = try await Handoff(f) { $0.defaults.pageSize = 9 }
+        let record = f.store.root.appending(path: "\(h.token.uuidString).json").path
+        #expect(chflags(record, UInt32(UF_IMMUTABLE)) == 0)
+        defer { chflags(record, 0) }
+        h.source.tick(now: after(31))
+        #expect(!h.old.session.isFrozen && f.store.isAbandoned(h.token))
+        chflags(record, 0)
+        let next = f.models()
+        #expect(f.coordinator(next, runtime(300)).start(scheduled: false))
+        #expect(next.defaults.pageSize == 9 && next.session.notice == .restoredEdits)
     }
 
     /// The end of an earlier message takes nothing from a newer one.

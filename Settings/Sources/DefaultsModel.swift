@@ -316,26 +316,6 @@ final class DefaultsModel {
 
     func restore(_ draft: DefaultsDraft) throws {
         guard let current = loaded else { throw SettingsHandoffError.cannotRestore }
-        // Keep the pre-update conflict baseline. Reloading it here would silently
-        // authorize overwriting edits made by another program during installation.
-        loaded?.customText = draft.original
-        // And each page's, which outlives a 撤销修改 on the other page. A
-        // draft without bases, from before 0.2.8, has them only if the file
-        // is unchanged since.
-        editBases = [:]
-        unknownBases = []
-        let unchanged = current.customText == draft.original
-        let restored: [(Page, PageValues?, Bool)] = [
-            (.schemas, draft.schemasBase.map(PageValues.schemas), draft.schemas != nil),
-            (.shortcuts, draft.shortcutsBase.map(PageValues.shortcuts), draft.shortcuts != nil),
-        ]
-        for (page, base, edited) in restored where edited {
-            if let base {
-                editBases[page] = base
-            } else if draft.hasBases == true || !unchanged {
-                unknownBases.insert(page)
-            }
-        }
         if let schemas = draft.schemas {
             schemaItems = schemas.nodes.map { SchemaItem(node: $0) }
             pageSize = schemas.pageSize
@@ -343,6 +323,28 @@ final class DefaultsModel {
         if let shortcuts = draft.shortcuts {
             hotkeys = shortcuts.hotkeys
             switchKey = shortcuts.switchKey
+        }
+        editBases = [:]
+        unknownBases = []
+        // The file can have these values by now.
+        guard hasEdits(.schemas) || hasEdits(.shortcuts) else { return }
+        // Keep the pre-update conflict baseline. Reloading it here would silently
+        // authorize overwriting edits made by another program during installation.
+        loaded?.customText = draft.original
+        // And each page's, which outlives a 撤销修改 on the other page. A
+        // draft without bases, from before 0.2.8, has them only if the file
+        // is unchanged since.
+        let unchanged = current.customText == draft.original
+        let bases = [
+            (Page.schemas, draft.schemasBase.map(PageValues.schemas)),
+            (.shortcuts, draft.shortcutsBase.map(PageValues.shortcuts)),
+        ]
+        for (page, base) in bases where hasEdits(page) {
+            if let base {
+                editBases[page] = base
+            } else if draft.hasBases == true || !unchanged {
+                unknownBases.insert(page)
+            }
         }
     }
 
