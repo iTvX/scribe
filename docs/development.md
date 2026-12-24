@@ -178,7 +178,7 @@ Scripts/build-release.sh --unsigned
 
 不需要证书，生成 `build/release/Scribe-<版本>-<构建号>.pkg`：app 用 ad-hoc 签名，安装包不签名，只用来检查打包流程。用 `Scripts/check-release.sh --unsigned <pkg>` 验证。
 
-正式的发布包（Developer ID 签名、公证、staple）由 `.github/workflows/release.yml` 在自托管 runner 上生成：推送 `v*` 标签时发布 GitHub Release 和 Sparkle 更新源；手动运行（`gh workflow run release.yml`）只验证不发布，生成的 `.pkg` 和 appcast 作为 workflow artifact 下载。发版步骤见 [`releasing.md`](releasing.md)，签名和公证的设置见 `Scripts/build-release.sh` 开头的说明和 `decisions/0002-release-signing-and-packaging.md`，自动更新见 `decisions/0011-releases-and-updates.md`。
+正式的发布包（Developer ID 签名、公证、staple）由 `.github/workflows/release.yml` 在自托管 runner 上生成：推送 `v*` 标签时发布 GitHub Release 和 Sparkle 更新源；手动运行只验证不发布，而且只能对已有的 `v*` 标签做，生成的 `.pkg` 和 appcast 作为 workflow artifact 下载。发版步骤见 [`releasing.md`](releasing.md)，签名和公证的设置见 `Scripts/build-release.sh` 开头的说明和 `decisions/0002-release-signing-and-packaging.md`，自动更新见 `decisions/0011-releases-and-updates.md`。
 
 安装 `.pkg` 会装到 `/Library/Input Methods`。装之前先删掉 `~/Library/Input Methods/Scribe.app`，免得同一个输入法装了两份。
 
