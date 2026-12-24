@@ -2,8 +2,9 @@ name: Release
 
 # Builds, signs, notarizes and verifies on the self-hosted runner on Max's
 # Mac, which holds the signing identities and the notarytool profile. Pushing
-# a v* tag also publishes a GitHub release and the Sparkle appcast; a manual
-# run only validates, unless validate_only is off and the ref is a v* tag.
+# a v* tag also publishes a GitHub release and the Sparkle appcast, once CI has
+# passed on the same commit; a manual run only validates, unless validate_only
+# is off and the ref is a v* tag.
 # Never triggered by pull requests. See docs/releasing.md and
 # docs/decisions/0011-releases-and-updates.md.
 on:
@@ -190,12 +191,34 @@ jobs:
         if: always()
         run: Scripts/ci-forget-built-apps.sh
 
+  # The build tests only the packages; CI also tests the app, its service and
+  # Scribe Settings and plays the gate replays. This runs next to the build and
+  # so cannot ask it whether the run publishes: the condition below has to
+  # match "Resolve release". A pushed tag has no inputs.
+  ci:
+    name: Wait for CI on this commit
+    if: github.repository == 'iTvX/scribe' && github.ref_type == 'tag' && !inputs.validate_only
+    runs-on: ubuntu-latest
+    # Longer than the script waits, so that it can say what to do.
+    timeout-minutes: 70
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Wait for CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Scripts/wait-for-ci.sh "${GITHUB_SHA}"
+
   # Runs on a GitHub-hosted machine: the self-hosted runner never gets a token
   # that can write to the repository.
   publish:
     name: Publish the release and the appcast
-    needs: build
-    if: needs.build.outputs.publish == 'true'
+    needs: [build, ci]
+    if: needs.build.outputs.publish == 'true' && needs.ci.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
