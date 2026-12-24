@@ -86,9 +86,9 @@ final class CaretFinder {
     /// the start of the line. What it says now can be an old place, as in a
     /// terminal that got letters itself.
     ///
-    /// Of selected text, which the word replaces, it gives the end that the
-    /// selection was not drawn from, both times. So it is asked only once the
-    /// page has got the mark.
+    /// Of selected text, which the word replaces, it gives the end where the
+    /// selecting began, both times, and that can be the right one. So it is
+    /// asked only once the page has got the mark.
     ///
     /// `followsCommit` says that the same key has just committed the last
     /// word, which the page has not drawn yet.

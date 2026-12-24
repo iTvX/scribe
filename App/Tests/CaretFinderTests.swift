@@ -114,7 +114,7 @@ import Testing
     }
 
     /// The word begins where the selected text did. Until the page has got the
-    /// mark, Chromium gives the end that the selection was not drawn from.
+    /// mark, Chromium gives the end where the selecting began.
     @Test(arguments: [ClientEngine.chromiumApp, .chromiumBrowser])
     func aWordThatReplacesSelectedTextWaitsForTheKeyToEnd(engine: ClientEngine) {
         log.hasSelection = true
