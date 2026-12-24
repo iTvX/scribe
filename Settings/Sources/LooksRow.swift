@@ -28,7 +28,7 @@ struct LooksField: Identifiable, Equatable, Sendable {
         .init("inline_candidate", "在输入框里显示候选", .flag),
         .init("translucency", "半透明", .flag),
         .init("show_paging", "显示翻页按钮", .flag),
-        .init("memorize_size", "记住候选窗大小", .flag),
+        .init("memorize_size", "减少候选窗跳动", .flag),
         .init("font/face", "候选字体", .fonts),
         .init("font/size", "候选字号", .number(1...200)),
         .init("label_font/size", "序号字号", .number(1...200)),

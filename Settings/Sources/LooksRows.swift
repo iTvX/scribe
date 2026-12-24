@@ -150,7 +150,7 @@ struct FlagRow: View {
     var model: LooksModel
     var field: LooksField
     var row: LooksRow
-    /// Quiet words about what the switch does now, or nil.
+    /// Quiet words about what the switch does, or nil.
     var hint: String?
 
     var body: some View {

@@ -282,23 +282,15 @@ import Testing
         #expect(!page.has("撤销修改"))
     }
 
-    /// It does something only for vertical text.
-    @Test func theSizeIsRememberedOnlyForVerticalText() async throws {
+    /// It does something for text in both directions, and the row says what.
+    @Test func aSteadyWindowIsOfferedForBothOrientations() async throws {
         defer { window.close() }
-        let title = "记住候选窗大小"
-        try await settle()
-        #expect(!has(title))
-        model.set("appearance/orientation", "vertical")
-        try await settle()
-        #expect(try element(title).role == "AXCheckBox")
-        // An unsaved change of it stays in sight.
-        model.set("appearance/memorize_size", "false")
-        model.set("appearance/orientation", "horizontal")
-        try await settle()
-        #expect(try element(title).role == "AXCheckBox")
-        model.reset("appearance/memorize_size")
-        try await settle()
-        #expect(!has(title))
+        for orientation in ["horizontal", "vertical"] {
+            model.set("appearance/orientation", .scalar(orientation))
+            try await settle()
+            #expect(try element("减少候选窗跳动").role == "AXCheckBox", "\(orientation)")
+            #expect(PageElement.all(in: host).contains { $0.value == "靠近屏幕边缘时，候选窗在输入一个词的过程中不来回移动" }, "\(orientation)")
+        }
     }
 }
 
