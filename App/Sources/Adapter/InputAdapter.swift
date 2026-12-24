@@ -15,11 +15,23 @@ protocol TextClient {
     func setMarkedText(_ text: MarkedText)
     /// Whether the client still has the marked text, or may have it.
     var hasMarkedText: Bool { get }
-    /// Whether text is selected, which the next text replaces.
-    var hasSelection: Bool { get }
+    /// The selected text or the caret. While a page is busy, it stays where it
+    /// was before the last text.
+    var selectedRange: NSRange { get }
     /// The line and the left edge of a character of the marked text, or of
     /// the caret when nothing is marked.
     func caret(at index: Int) -> CaretFinder.Answer
+    /// Returns when the page that shows the text has got all of it, or after
+    /// a while.
+    func waitForPage()
+}
+
+extension TextClient {
+    /// Whether text is selected, which the next text replaces.
+    var hasSelection: Bool {
+        let range = selectedRange
+        return range.location != NSNotFound && range.length > 0
+    }
 }
 
 /// The candidate window, which every client shares.
@@ -126,6 +138,9 @@ final class InputAdapter {
     /// up to 7 ms on a busy Mac. Short enough not to be seen.
     private static let keyEndDelay: TimeInterval = 0.008
 
+    /// How long a page may take to deal with text it got; see `passOn`.
+    private static let pageDelay: TimeInterval = 0.016
+
     private let session: InputSession
     private let candidates: CandidatePresenting
     private var modifiers: MacModifierFlags = []
@@ -156,6 +171,12 @@ final class InputAdapter {
     /// A commit that waits for the client to end the key event, marked in the
     /// client until then; see `mustWait`.
     private var waitingCommit: WaitingCommit?
+    /// When text was last committed, until the client gets a key itself; and
+    /// the selection before a commit that waited, until the page has moved it.
+    private var lastCommit: (time: TimeInterval, selection: NSRange?)?
+    /// The time, and how to let some of it go by.
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
     /// The candidates of a word whose place is checked then; see
     /// `CaretFinder.check`.
     private var uncheckedWindow: UncheckedWindow?
@@ -292,16 +313,19 @@ final class InputAdapter {
             ) else {
                 // A Command shortcut, say.
                 tap?.isCombination = true
-                caret.clientGetsKey()
+                passOn(to: client)
                 return false
             }
             // Rime sees for itself that it was no tap.
             tap = nil
             let result = session.handle(key)
             let waits = result.handled && mustWait(result.actions, typedWith: input, in: client)
+            if waits {
+                lastCommit = (uptime(), client.selectedRange)
+            }
             apply(result.actions, to: client, commitWaits: waits)
             if !result.handled {
-                caret.clientGetsKey()
+                passOn(to: client)
             }
             return result.handled
         case .flagsChanged:
@@ -313,7 +337,7 @@ final class InputAdapter {
             }
             guard input.flags != modifiers else { return false }
             if !input.flags.isDisjoint(with: [.command, .control, .option]) {
-                caret.clientGetsKey()
+                passOn(to: client)
             }
             for key in MacKeyTranslator.flagsChanged(keyCode: input.keyCode, from: modifiers, to: input.flags) {
                 var key = key
@@ -331,6 +355,31 @@ final class InputAdapter {
             return false
         case .other:
             return false
+        }
+    }
+
+    /// The client gets this key itself.
+    ///
+    /// xterm.js reads committed text a moment after it got it, and forgets it
+    /// when a key comes first. They come together when the app was busy and
+    /// the keys queued up, or when the page was. Then the page has to be done
+    /// with the text before it gets the key. It is not asked otherwise: one
+    /// that waits for its app just then would hold up both.
+    private func passOn(to client: TextClient) {
+        caret.clientGetsKey()
+        guard let commit = lastCommit else { return }
+        lastCommit = nil
+        guard engine(client.bundleIdentifier) != .other else { return }
+        let start = uptime()
+        // Nobody types that fast.
+        let isQueued = start - commit.time < 2 * Self.pageDelay
+        guard isQueued || commit.selection.map({ $0 == client.selectedRange }) ?? false else { return }
+        client.waitForPage()
+        let duration = uptime() - start
+        // After a second it gave no answer, and will not now.
+        if isQueued || duration > Self.pageDelay, duration < 1 {
+            pause(Self.pageDelay)
+            client.waitForPage()
         }
     }
 
@@ -420,9 +469,13 @@ final class InputAdapter {
         guard let commit = waitingCommit else { return }
         // When the focus moves or the page goes, the text stays where it was.
         let isStillMarked = commit.client.hasMarkedText
+        let selection = commit.client.selectedRange
         // A key that came in meanwhile has inserted it, and may have left
         // another.
         guard commit === waitingCommit else { return }
+        if selection != lastCommit?.selection {
+            lastCommit?.selection = nil
+        }
         if isStillMarked {
             insertWaitingCommit()
         } else {
@@ -556,6 +609,7 @@ final class InputAdapter {
                 applied.text = call
                 markedLength = 0
                 hasCommitted = true
+                lastCommit = (uptime(), lastCommit?.selection)
                 client.insertText(text)
             case .setMarkedText(let marked):
                 insertWaitingCommit()

@@ -36,6 +36,7 @@ final class AuditTextInput: NSObject, IMKTextInput {
     var marked = NSRange(location: NSNotFound, length: NSNotFound)
     var selected = NSRange(location: 0, length: 0)
     var caretAttributes: [AnyHashable: Any] = [:]
+    var askedPoint: NSPoint?
 
     func insertText(_ string: Any!, replacementRange: NSRange) {}
     func setMarkedText(_ string: Any!, selectionRange: NSRange, replacementRange: NSRange) {}
@@ -44,7 +45,10 @@ final class AuditTextInput: NSObject, IMKTextInput {
     func attributedSubstring(from range: NSRange) -> NSAttributedString! { nil }
     func length() -> Int { 0 }
     func characterIndex(for point: NSPoint, tracking mappingMode: IMKLocationToOffsetMappingMode,
-                        inMarkedRange: UnsafeMutablePointer<ObjCBool>!) -> Int { 0 }
+                        inMarkedRange: UnsafeMutablePointer<ObjCBool>!) -> Int {
+        askedPoint = point
+        return 0
+    }
     func attributes(forCharacterIndex index: Int, lineHeightRectangle lineRect: UnsafeMutablePointer<NSRect>!) -> [AnyHashable: Any]! {
         lineRect?.pointee = NSRect(x: index, y: 0, width: 1, height: 12)
         return caretAttributes

@@ -21,24 +21,45 @@ final class CallLog: TextClient, CandidatePresenting {
     /// What else happens while the client takes text or is asked something.
     var onInsert: (() -> Void)?
     var onQuestion: (() -> Void)?
+    var onSelectionQuestion: (() -> Void)?
+    var onWait: (() -> Void)?
+    /// A page that is busy does not move its selection.
+    var isBusy = false
+    var selection = NSRange(location: 0, length: 0)
 
     func insertText(_ text: String) {
         calls.append("insert \(text)")
         isMarked = false
+        textChanged()
         onInsert?()
     }
 
     func setMarkedText(_ text: MarkedText) {
         calls.append("mark \(text.text)|\(text.caret)")
         isMarked = !text.text.isEmpty
+        textChanged()
+    }
+
+    private func textChanged() {
+        if !isBusy {
+            selection.location += 1
+        }
+    }
+
+    var selectedRange: NSRange {
+        onSelectionQuestion?()
+        return selection
+    }
+
+    func waitForPage() {
+        calls.append("wait")
+        onWait?()
     }
 
     var hasMarkedText: Bool {
         onQuestion?()
         return isMarked
     }
-
-    var hasSelection = false
 
     func caret(at index: Int) -> CaretFinder.Answer {
         calls.append(index == 0 ? "caret" : "caret \(index)")
@@ -70,6 +91,12 @@ extension InputAdapter {
     ) {
         self.init(session: session, candidates: candidates, keyEndTimer: keyEndTimer)
         self.engine = { _ in engine }
+        // Nothing here comes at once.
+        var time = 0.0
+        uptime = {
+            time += 1
+            return time
+        }
         caret.screens = { [NSRect(x: 0, y: 0, width: 1512, height: 982)] }
         caret.activeScreen = { NSRect(x: 0, y: 0, width: 1512, height: 982) }
         caret.mouse = { NSPoint(x: 700, y: 500) }

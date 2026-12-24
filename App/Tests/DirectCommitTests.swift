@@ -165,12 +165,19 @@ import Testing
 
     // InputMethodKit can bring the next key while it waits for the client.
 
-    @Test func aKeyDuringTheQuestionFindsItInserted() {
+    @Test(arguments: [false, true])
+    func aKeyDuringAQuestionFindsItInserted(isAboutTheSelection: Bool) {
         let adapter = adapter(for: .chromiumApp)
         _ = adapter.handle(comma, client: log)
-        log.onQuestion = {
+        let key = {
             log.onQuestion = nil
+            log.onSelectionQuestion = nil
             _ = adapter.handle(letter, client: log)
+        }
+        if isAboutTheSelection {
+            log.onSelectionQuestion = key
+        } else {
+            log.onQuestion = key
         }
         keyEndTimer.fire()
         #expect(log.calls == ["mark ，|1", "insert ，", "caret", "mark n|1", "caret", "show 你好 你 泥 呢 尼"])

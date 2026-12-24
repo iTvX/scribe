@@ -35,4 +35,10 @@ import Testing
         field.caretAttributes = ["IMKLineHeight": 0]
         #expect(!client.caret(at: 0).hasHeight)
     }
+
+    /// Chromium asks the page that is at the point.
+    @Test func thePageIsAskedAboutAPointInTheField() throws {
+        try #require(IMKTextClient(field, controller: controller)).waitForPage()
+        #expect(field.askedPoint == NSPoint(x: 0.5, y: 6))
+    }
 }
